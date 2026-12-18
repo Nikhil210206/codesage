@@ -9,7 +9,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
-from . import config
+from . import config, languages
 
 
 class IngestError(ValueError):
@@ -22,6 +22,11 @@ class IngestResult:
     src_dir: str
     files: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+
+
+def _language_list() -> str:
+    names = languages.names()
+    return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
 
 
 def repo_id_for(data: bytes) -> str:
@@ -44,7 +49,7 @@ def _check_name(name: str) -> PurePosixPath:
 
 
 def safe_extract(data: bytes, cache_dir=None) -> IngestResult:
-    """Validate and extract Python files from a zip into .cache/<id>/src/."""
+    """Validate and extract the source files (any supported language) from a zip into .cache/<id>/src/."""
     cache_dir = cache_dir or config.CACHE_DIR
     if len(data) > config.MAX_ZIP_BYTES:
         raise IngestError("zip exceeds 50 MB limit")
@@ -71,7 +76,7 @@ def safe_extract(data: bytes, cache_dir=None) -> IngestResult:
             raise IngestError(f"symlink in archive: {info.filename!r}")
         if any(part in config.SKIP_DIRS for part in p.parts[:-1]):
             continue
-        if p.suffix != ".py":
+        if not languages.supported(str(p)):
             continue
         if info.file_size > config.MAX_FILE_BYTES:
             skipped.append(f"{p} (over 1 MB)")
@@ -100,5 +105,5 @@ def safe_extract(data: bytes, cache_dir=None) -> IngestResult:
         files.append(str(p))
 
     if not files:
-        raise IngestError("no Python files found in archive")
+        raise IngestError(f"no source files found in the archive. CodeSage reads {_language_list()}.")
     return IngestResult(repo_id=rid, src_dir=str(src), files=sorted(files), skipped=skipped)

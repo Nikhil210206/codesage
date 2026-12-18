@@ -7,3 +7,14 @@ numpy
 python-dotenv
 pytest
 httpx
+tree-sitter
+tree-sitter-javascript
+tree-sitter-typescript
+tree-sitter-java
+tree-sitter-go
+tree-sitter-c
+tree-sitter-cpp
+tree-sitter-rust
+tree-sitter-c-sharp
+tree-sitter-ruby
+tree-sitter-php

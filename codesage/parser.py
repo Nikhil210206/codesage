@@ -1,11 +1,13 @@
-"""AST-based chunking of Python source into function / method / class / module chunks."""
+"""Chunking of source code into function / method / class / module chunks.
+
+Python is read with ``ast``; every other language goes through ``treesitter_parser``."""
 from __future__ import annotations
 
 import ast
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import config
+from . import config, languages
 
 
 @dataclass
@@ -70,12 +72,33 @@ def _file_imports(tree: ast.Module) -> list[str]:
     return sorted(set(mods))
 
 
+MAX_LINE_CHARS = 3000  # a source file with a line this long is minified or generated, not written by hand
+
+
 def _clip(code: str) -> str:
     return code if len(code) <= config.MAX_CHUNK_CHARS else code[: config.MAX_CHUNK_CHARS] + "\n# ...truncated"
 
 
 def parse_source(rel_path: str, source: str) -> list[Chunk]:
-    """Parse one file. Raises SyntaxError on invalid source."""
+    """Parse one file in any supported language. Raises SyntaxError when it cannot be read."""
+    if languages.grammar(rel_path) not in (None, "python"):
+        from . import treesitter_parser  # imported here: it needs Chunk from this module
+        return unique_ids(treesitter_parser.parse_source(rel_path, source))
+    return _parse_python(rel_path, source)
+
+
+def unique_ids(chunks: list[Chunk]) -> list[Chunk]:
+    """A name can be defined twice (overloads, property setters, redefinitions). Keep ids unique."""
+    seen: dict[str, int] = {}
+    for c in chunks:
+        n = seen.get(c.id, 0) + 1
+        seen[c.id] = n
+        if n > 1:
+            c.id = f"{c.id}#{n}"
+    return chunks
+
+
+def _parse_python(rel_path: str, source: str) -> list[Chunk]:
     tree = ast.parse(source)
     lines = source.splitlines()
     imports = _file_imports(tree)
@@ -128,14 +151,7 @@ def parse_source(rel_path: str, source: str) -> list[Chunk]:
                 code=_clip(code), docstring=ast.get_docstring(tree) or "",
                 calls=[c for n in top for c in _calls_in(n)], imports=imports,
             ))
-    # Python lets a name be defined twice (property setters, redefinitions). Keep ids unique.
-    seen: dict[str, int] = {}
-    for c in chunks:
-        n = seen.get(c.id, 0) + 1
-        seen[c.id] = n
-        if n > 1:
-            c.id = f"{c.id}#{n}"
-    return chunks
+    return unique_ids(chunks)
 
 
 def parse_repo(src_dir: str | Path, files: list[str]) -> tuple[list[Chunk], list[str]]:
@@ -146,6 +162,9 @@ def parse_repo(src_dir: str | Path, files: list[str]) -> tuple[list[Chunk], list
     for rel in files:
         try:
             text = (src / rel).read_text(encoding="utf-8", errors="replace")
+            if not rel.endswith(".py") and max(map(len, text.split("\n")), default=0) > MAX_LINE_CHARS:
+                skipped.append(f"{rel} (minified or generated)")
+                continue
             chunks.extend(parse_source(rel, text))
         except SyntaxError as e:
             where = f" line {e.lineno}" if e.lineno else ""

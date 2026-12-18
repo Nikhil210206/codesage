@@ -1,8 +1,8 @@
 ﻿# CodeSage
 
-Codebase understanding assistant with dependency-graph-aware RAG for Python repositories, with the answer model and the embeddings both running locally (Ollama and sentence-transformers). No API key, and no code leaves your machine.
+Codebase understanding assistant with dependency-graph-aware RAG for code repositories in ten languages, with the answer model and the embeddings both running locally (Ollama and sentence-transformers). No API key, and no code leaves your machine.
 
-Paste a public GitHub link, or upload a ZIP of a Python project. CodeSage indexes it at function/class level, builds a call/import graph, and answers questions with `file:line` citations. **Graph-expanded retrieval** adds callers and callees of the top matches so cross-file questions get fuller answers. Every citation in an answer is **verified** against the chunks that were actually retrieved.
+Paste a public GitHub link, or upload a ZIP of a project in Python, JavaScript, TypeScript, Java, Go, C/C++, Rust, C#, Ruby or PHP (a repo can mix them). CodeSage indexes it at function/class level, builds a call/import graph, and answers questions with `file:line` citations. **Graph-expanded retrieval** adds callers and callees of the top matches so cross-file questions get fuller answers. Every citation in an answer is **verified** against the chunks that were actually retrieved.
 
 - **Hybrid search**: embeddings (what the code is about) are combined with BM25 keywords (exact names like `verify_citations`) using reciprocal rank fusion.
 - **Follow-up questions**: ask "who calls that?" after an answer. The follow-up is rewritten into a standalone question using the last few exchanges, and the page shows what was searched for.
@@ -23,7 +23,7 @@ uvicorn codesage.server:app --reload
 
 The header shows whether Ollama is running and the model is installed. To use another model, set `CODESAGE_ANSWER_MODEL` (and `OLLAMA_HOST` if Ollama is elsewhere) in `.env`; see `.env.example`. Answers take a few seconds to a minute, depending on your hardware and the model.
 
-Open http://localhost:8000, paste a public GitHub link (or drop a `.zip`) of a Python repo, and ask a question. Toggle **Baseline** (top-5 chunks) vs **Graph** (top-5 plus 1-hop callers/callees, capped at 12). The **Impact** tab shows what depends on a function.
+Open http://localhost:8000, paste a public GitHub link (or drop a `.zip`) of a repo, and ask a question. Toggle **Baseline** (top-5 chunks) vs **Graph** (top-5 plus 1-hop callers/callees, capped at 12). The **Impact** tab shows what depends on a function.
 
 ## Architecture
 
@@ -37,8 +37,10 @@ ingest -> parser -> graph -> index -> retrieve -> answer (+ citation verificatio
 
 | Module | Role |
 |---|---|
-| `codesage/ingest.py` | Safe unzip: rejects `..`, absolute paths and symlinks; 50 MB / 2000 files / 1 MB-per-file limits; Python files only |
-| `codesage/parser.py` | `ast` chunking into functions, methods, classes and module code |
+| `codesage/ingest.py` | Safe unzip: rejects `..`, absolute paths and symlinks; 50 MB / 2000 files / 1 MB-per-file limits; keeps source files in the supported languages, skips minified and generated ones |
+| `codesage/languages.py` | Which file extensions belong to which language, and where each tree-sitter grammar lives |
+| `codesage/parser.py` | Chunking into functions, methods, classes and module code; Python is read with `ast` |
+| `codesage/treesitter_parser.py` | The same chunking for every other language with [tree-sitter](https://tree-sitter.github.io), including doc comments, calls and imports |
 | `codesage/graph.py` | networkx call/import graph (same file, then imports, then unique global name) |
 | `codesage/index.py` | Local sentence-transformers embeddings cached as NumPy in `.cache/<id>/`; hybrid search fuses cosine and BM25 rankings |
 | `codesage/bm25.py` | BM25 keyword scoring that understands snake_case and camelCase names (no extra dependency) |
@@ -49,6 +51,23 @@ ingest -> parser -> graph -> index -> retrieve -> answer (+ citation verificatio
 | `codesage/impact.py` | Caller tracing over the graph, risk level, test detection, symbol search |
 | `codesage/github.py` | Turns a github.com link into a zip from codeload.github.com (public repos only, 50 MB cap, no other hosts) |
 | `codesage/server.py` | `/api/upload`, `/api/import`, `/api/ask`, `/api/repos/{id}/symbols`, `/api/repos/{id}/impact`, `/api/repos/{id}/graph`, `/api/repos/{id}/file` |
+
+## Languages
+
+Python, JavaScript (`.js .jsx .mjs .cjs`), TypeScript (`.ts .tsx`), Java, Go, C and C++ (`.c .h .cpp .cc .hpp ...`), Rust, C#, Ruby and PHP. A repo can mix them, for example a Python server with a TypeScript front end.
+
+Every language produces the same kinds of chunks (functions, methods, classes or their kin such as interfaces, structs, traits and impl blocks, and the code at the top of a file), so retrieval, the graph, citations and impact analysis are the same everywhere. What differs is how names are found:
+
+| | Imports are matched by | Calls resolved by |
+|---|---|---|
+| JS / TS | `import ... from "./x"` and `require("./x")`, with `index.js` standing for its folder; JSX `<Button />` counts as a call to `Button` | name, within the same file, then imported files, then a name used only once |
+| Java, C# | `import a.b.C` / `using` | the same |
+| Go | the folder is the package, so files in one folder see each other; methods are named `Type.Method` | the same |
+| Rust | `use crate::a::b` and `mod x;`; `impl` blocks are chunks, methods are `Type.method` | the same |
+| C / C++ | `#include "x.h"` (the `.h` and `.c` of the same name are linked) | the same |
+| Ruby, PHP | `require`, `use`, `include` | the same |
+
+Limits: this is syntax only, with no type information, so a call like `obj.save()` is linked by name, not by the type of `obj`; where two files define the same name and the import does not say which, no link is drawn rather than a wrong one. Files that are minified, generated (`*.min.js`, `*.d.ts`) or over 1 MB are skipped. Python is still read with its own `ast`, which is the most precise.
 
 ## Guardrails
 

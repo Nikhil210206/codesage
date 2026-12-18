@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, guardrails, llm
+from . import config, guardrails, languages, llm
 from .answer import SYSTEM_SUMMARY, ModelError, answer_question, clean_history, normalize_text, rewrite_question
 from .github import GithubError, fetch_repo_zip, parse_github_url
 from .graph import build_graph, to_json
@@ -58,6 +58,7 @@ class Repo:
 
     def stats(self) -> dict:
         return {"repo_id": self.repo_id, "files": len(self.files), "chunks": len(self.chunks),
+                "languages": languages.breakdown(self.files),
                 "edges": self.graph.number_of_edges(), "skipped": self.skipped}
 
 
@@ -75,7 +76,8 @@ def _load(repo_id: str) -> Repo:
     src = root / "src"
     if not src.is_dir():
         raise HTTPException(404, "unknown repo, upload it again")
-    files = sorted(str(p.relative_to(src)).replace("\\", "/") for p in src.rglob("*.py"))
+    files = sorted(rel for rel in (str(p.relative_to(src)).replace("\\", "/") for p in src.rglob("*") if p.is_file())
+                   if languages.supported(rel))
     chunks, skipped = parse_repo(src, files)
     repo = Repo(repo_id, root, files, chunks, build_graph(chunks), skipped)
     _repos[repo_id] = repo
@@ -223,7 +225,9 @@ def file_snippet(repo_id: str, path: str, start: int = 1, end: int = 0):
     repo = _load(repo_id)
     if path not in repo.files:
         raise HTTPException(404, "file not in repo")
-    lines = (repo.root / "src" / path).read_text(encoding="utf-8", errors="replace").splitlines()
+    text = (repo.root / "src" / path).read_text(encoding="utf-8", errors="replace")
+    # the same line numbering the parser used: Python's own, and plain newlines for the other languages
+    lines = text.splitlines() if path.endswith(".py") else text.lstrip("\ufeff").replace("\r\n", "\n").split("\n")
     start = max(1, start)
     end = min(len(lines), end if end >= start else start + 40)
     return {"path": path, "start": start, "end": end,
@@ -233,7 +237,8 @@ def file_snippet(repo_id: str, path: str, start: int = 1, end: int = 0):
 @app.get("/api/health")
 def health():
     st = llm.ollama_status()
-    return {"ok": True, "llm": {"running": st["running"], "ready": st["ready"], "model": st["model"], "message": st["message"]}}
+    return {"ok": True, "languages": languages.names(),
+            "llm": {"running": st["running"], "ready": st["ready"], "model": st["model"], "message": st["message"]}}
 
 
 @app.get("/")

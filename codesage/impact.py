@@ -6,10 +6,16 @@ from collections import deque
 
 import networkx as nx
 
+from . import languages
 from .graph import callees
 from .parser import Chunk
 
-TEST_PATH = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*\.py$|_tests?\.py$|(^|/)conftest\.py$")
+TEST_PATH = re.compile(
+    r"(^|/)(tests?|__tests__|spec|specs)/"                        # a test folder
+    r"|(^|/)test_[^/]*\.py$|_tests?\.(py|go|rs|c|cc|cpp|rb|php)$|(^|/)conftest\.py$"
+    r"|\.(test|spec)\.[jt]sx?$"                                    # app.test.js, app.spec.ts
+    r"|(^|/)[^/]*(Tests?|Spec)\.(java|cs|php|kt)$|_spec\.rb$"      # FooTest.java, FooTests.cs, foo_spec.rb
+)
 
 
 def is_test_file(path: str) -> bool:
@@ -122,7 +128,7 @@ def build_summary_prompt(impact: dict, code: str) -> str:
     covered = ", ".join(f"`{a['name']}`" for a in tests) if tests else "no tests call it"
     safe_code = sanitize_code(code)[0][:2500]
     return (
-        f"## Function\n`{t['name']}` in {t['file']} (lines {t['start']}-{t['end']})\n```python\n{safe_code}\n```\n\n"
+        f"## Function\n`{t['name']}` in {t['file']} (lines {t['start']}-{t['end']})\n```{languages.fence(t['file'])}\n{safe_code}\n```\n\n"
         f"## Code that depends on it ({impact['stats']['total']} total)\n{lines}\n\n"
         f"## Tests\n{covered}\n\n## Risk summary"
     )

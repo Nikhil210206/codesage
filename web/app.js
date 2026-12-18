@@ -115,6 +115,7 @@ function newRepo(r, name) {
   $("repoName").textContent = name;
   $("stats").innerHTML = [["Files", r.files], ["Functions", r.chunks], ["Skipped", r.skipped.length]]
     .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+  $("langs").textContent = Object.entries(r.languages || {}).map(([k, v]) => `${k} ${v}`).join(" · ");
   $("repoCard").hidden = false;
   $("skippedBox").hidden = !r.skipped.length;
   $("skipped").innerHTML = r.skipped.map((s) => `<li>${esc(s)}</li>`).join("");
@@ -192,7 +193,10 @@ function renderAnswer(text, cites) {
 }
 
 /* ---------- references: file and line chips; a click shows the cited code ---------- */
-const TOKEN = /(#.*$)|("""[\s\S]*?"""|'\'\'[\s\S]*?\'\'\'|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(def|class|return|if|elif|else|for|while|in|not|and|or|is|import|from|as|try|except|finally|raise|with|lambda|yield|None|True|False|pass|break|continue|async|await|global|assert)\b|\b(\d+(?:\.\d+)?)\b/g;
+// One light-weight colouring for every language: comments, strings, common keywords, numbers.
+const KEYWORDS = "def|class|return|if|elif|else|for|while|in|not|and|or|is|import|from|as|try|except|finally|raise|with|lambda|yield|None|True|False|pass|break|continue|async|await|global|assert|" +
+  "function|const|let|var|new|this|self|super|static|public|private|protected|void|int|char|long|bool|boolean|string|struct|enum|union|trait|impl|fn|func|package|type|interface|extends|implements|namespace|using|use|mod|pub|mut|match|switch|case|default|do|throw|throws|catch|null|nil|true|false|export|require|include|typeof|instanceof|end|module|begin|unless|foreach|echo|abstract|final|override|virtual|template|typedef|defer|go|chan|range|select|where|ref|out|readonly|get|set";
+const TOKEN = new RegExp("(#.*$|//.*$|/\\*.*?\\*/)|(\"\"\"[\\s\\S]*?\"\"\"|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|`(?:\\\\.|[^`\\\\])*`)|\\b(" + KEYWORDS + ")\\b|\\b(\\d+(?:\\.\\d+)?)\\b", "g");
 function highlight(line) {
   let out = "", last = 0, m;
   TOKEN.lastIndex = 0;

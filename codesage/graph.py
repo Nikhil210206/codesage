@@ -9,11 +9,24 @@ from .parser import Chunk
 
 
 def _module_name(file: str) -> str:
-    p = file[:-3] if file.endswith(".py") else file
-    parts = p.split("/")
-    if parts[-1] == "__init__":
-        parts = parts[:-1]
-    return ".".join(parts)
+    """The dotted name other files use to import this one: `a/b.py` is `a.b`, `a/index.js` is `a`, a Go package is its folder."""
+    parts = file.split("/")
+    stem, dot, ext = parts[-1].rpartition(".")
+    if not dot:
+        stem = parts[-1]
+    if ext == "go":
+        return ".".join(parts[:-1])  # every file in a Go folder is the same package
+    if stem in ("__init__", "index", "mod") and len(parts) > 1 and ext in ("py", "js", "jsx", "mjs", "cjs", "ts", "tsx", "rs"):
+        return ".".join(parts[:-1])
+    return ".".join(parts[:-1] + [stem])
+
+
+def _import_matches(imp: str, mod: str) -> bool:
+    """Does an import such as `lib.util` or `foo.bar.Baz` point at the module `src.lib.util` / `src.foo.bar`?"""
+    if mod == imp or mod.endswith("." + imp) or imp.endswith("." + mod.split(".")[-1]) or imp.startswith(mod + "."):
+        return True
+    ip, mp = imp.split("."), mod.split(".")
+    return any(len(mp) >= k and mp[-k:] == ip[:k] for k in range(2, len(ip) + 1))  # `use foo::bar::Baz` -> src/foo/bar.rs
 
 
 def build_graph(chunks: list[Chunk]) -> nx.DiGraph:
@@ -23,23 +36,34 @@ def build_graph(chunks: list[Chunk]) -> nx.DiGraph:
         g.add_node(c.id, file=c.file, kind=c.kind, name=c.name)
 
     by_file: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+    by_file_simple: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))  # `Util.helper` is also `helper`
     by_simple: dict[str, list[str]] = defaultdict(list)
     for c in chunks:
         if c.kind == "module":
             continue
         by_file[c.file][c.name].append(c.id)
+        by_file_simple[c.file][c.name.split(".")[-1]].append(c.id)
         by_simple[c.name.split(".")[-1]].append(c.id)
 
-    mod_to_file = {_module_name(c.file): c.file for c in chunks}
+    mod_to_files: dict[str, set[str]] = defaultdict(set)
+    for c in chunks:
+        mod = _module_name(c.file)
+        if mod:
+            mod_to_files[mod].add(c.file)
+    dir_files: dict[str, set[str]] = defaultdict(set)  # Go and C#: the files next to this one are in the same package
+    for c in chunks:
+        if c.file.endswith(".go"):
+            dir_files[c.file.rsplit("/", 1)[0] if "/" in c.file else ""].add(c.file)
 
     def imported_files(c: Chunk) -> set[str]:
         out: set[str] = set()
         for imp in c.imports:
             imp = imp.lstrip(".")
-            for mod, f in mod_to_file.items():
-                if mod == imp or mod.endswith("." + imp) or imp.endswith("." + mod.split(".")[-1]) \
-                        or imp.startswith(mod + "."):
-                    out.add(f)
+            for mod, fs in mod_to_files.items():
+                if _import_matches(imp, mod):
+                    out |= fs
+        if c.file.endswith(".go"):
+            out |= dir_files[c.file.rsplit("/", 1)[0] if "/" in c.file else ""] - {c.file}
         return out
 
     for c in chunks:
@@ -63,9 +87,12 @@ def build_graph(chunks: list[Chunk]) -> nx.DiGraph:
                     break
             # 2) imported modules
             if target is None:
-                for f in imp_files:
+                for f in sorted(imp_files):
                     if simple in by_file[f]:
                         target = by_file[f][simple][0]
+                        break
+                    if simple in by_file_simple[f]:
+                        target = by_file_simple[f][simple][0]
                         break
             # 3) globally unique name
             if target is None and len(by_simple.get(simple, [])) == 1:

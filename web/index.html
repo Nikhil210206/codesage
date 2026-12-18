@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CodeSage</title>
-  <meta name="description" content="Ask questions about a Python repo. Every answer cites the lines it came from.">
+  <meta name="description" content="Ask questions about a code repo in Python, JavaScript, TypeScript, Java, Go, C, C++, Rust, C#, Ruby or PHP. Every answer cites the lines it came from.">
   <meta name="theme-color" content="#0A0A0B">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,7 +38,7 @@
         <label id="drop" class="drop" tabindex="0">
           <input type="file" id="zip" accept=".zip" hidden>
           <strong>Upload a .zip</strong>
-          <span>Drop it here or click. Python only, up to 50 MB.</span>
+          <span>Drop it here or click. Up to 50 MB.</span>
         </label>
         <div id="uploadStatus" class="status" role="status"></div>
       </section>
@@ -47,6 +47,7 @@
         <span class="lbl">Current repository</span>
         <strong id="repoName" class="repo-name"></strong>
         <dl id="stats" class="stats"></dl>
+        <p id="langs" class="langs"></p>
         <details id="skippedBox" hidden><summary>Skipped files</summary><ul id="skipped" class="plain"></ul></details>
       </section>
 
