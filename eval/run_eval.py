@@ -9,7 +9,7 @@ Metrics per mode:
   latency            - seconds per question (retrieval + answer)
 
 Usage:  python eval/run_eval.py [--no-answer]
---no-answer skips the Groq answer call: retrieval metrics only, no API key needed (embeddings are local).
+--no-answer skips the answer step: retrieval metrics only, and Ollama does not need to be running.
 """
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from codesage import config  # noqa: E402
+from codesage import llm  # noqa: E402
 from codesage.answer import ModelError, answer_question  # noqa: E402
 from codesage.graph import build_graph  # noqa: E402
 from codesage.index import build_or_load  # noqa: E402
@@ -48,8 +49,11 @@ def main() -> None:
     ap.add_argument("--no-answer", action="store_true")
     args = ap.parse_args()
 
-    if not args.no_answer and not config.api_key():
-        sys.exit("GROQ_API_KEY is not set. Add it to .env, or run with --no-answer for retrieval-only metrics.")
+    if not args.no_answer:
+        try:
+            llm.require_ready()
+        except ModelError as e:
+            sys.exit(f"{e}\nOr run with --no-answer for retrieval-only metrics.")
 
     questions = json.loads((ROOT / "eval" / "questions.json").read_text(encoding="utf-8"))
     res = safe_extract(zip_own_source())
@@ -71,16 +75,10 @@ def main() -> None:
             gold = set(item["gold"])
             cites, err = [], ""
             if not args.no_answer:
-                for attempt in range(3):  # ride out Groq rate limits instead of crashing the run
-                    try:
-                        cites = answer_question(item["q"], retrieved)["citations"]
-                        err = ""
-                        break
-                    except ModelError as e:
-                        err = str(e)
-                        if e.status != 429:
-                            break
-                        time.sleep(20 * (attempt + 1))
+                try:
+                    cites = answer_question(item["q"], retrieved)["citations"]
+                except ModelError as e:
+                    err = str(e)
             dt = time.perf_counter() - t0
             rows.append({
                 "mode": label, "question": item["q"],

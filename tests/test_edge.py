@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from codesage import config, server
+from codesage import config, llm, server
 from codesage.answer import parse_citations, verify_citations
 from codesage.parser import parse_repo, parse_source
 from codesage.retrieve import Retrieved
@@ -104,15 +104,17 @@ def test_ask_validation(client):
     assert client.post("/api/ask", json={"repo_id": "0123456789abcdef", "question": "q"}).status_code == 404
 
 
-def test_ask_without_key_fails_fast(client, monkeypatch):
-    monkeypatch.setattr(config, "api_key", lambda: None)
+def test_ask_fails_fast_when_ollama_is_down(client, monkeypatch):
+    down = {"running": False, "ready": False, "model": "m", "installed": [],
+            "message": "Ollama is not running. Open the Ollama app, or run `ollama serve`, then try again."}
+    monkeypatch.setattr(llm, "ollama_status", lambda: down)
     rid = upload(client, {"a.py": "def f():\n    return 1\n"}).json()["repo_id"]
-    r = client.post("/api/ask", json={"repo_id": rid, "question": "q"})
-    assert r.status_code == 503 and "GROQ_API_KEY" in r.json()["detail"]
+    r = client.post("/api/ask", json={"repo_id": rid, "question": "what does f do?"})
+    assert r.status_code == 503 and "Ollama is not running" in r.json()["detail"]
 
 
 def test_ask_end_to_end_with_stubs(client, monkeypatch):
-    monkeypatch.setattr(config, "api_key", lambda: "test")
+    monkeypatch.setattr(llm, "require_ready", lambda: None)
     monkeypatch.setattr(server, "build_or_load", lambda root, chunks: _StubIdx(chunks))
     real = server.answer_question
     monkeypatch.setattr(server, "answer_question", lambda q, r: real(
@@ -127,15 +129,15 @@ def test_ask_end_to_end_with_stubs(client, monkeypatch):
 
 def test_model_errors_become_clean_http_errors(client, monkeypatch):
     from codesage.answer import ModelError
-    monkeypatch.setattr(config, "api_key", lambda: "test")
+    monkeypatch.setattr(llm, "require_ready", lambda: None)
     monkeypatch.setattr(server, "build_or_load", lambda root, chunks: _StubIdx(chunks))
 
     def boom(q, r):
-        raise ModelError("Groq rate limit reached. Wait a few seconds and ask again.", 429)
+        raise ModelError("The model is busy with other questions. Try again in a moment.", 503)
     monkeypatch.setattr(server, "answer_question", boom)
     rid = upload(client, {"a.py": "def f():\n    return 1\n"}).json()["repo_id"]
     r = client.post("/api/ask", json={"repo_id": rid, "question": "q"})
-    assert r.status_code == 429 and "rate limit" in r.json()["detail"]
+    assert r.status_code == 503 and "busy" in r.json()["detail"]
 
 
 def test_file_endpoint_edges(client):
@@ -154,6 +156,9 @@ class _StubIdx:
 
     def search(self, q, k):
         return [(c, 1.0 - i * 0.1) for i, c in enumerate(self.chunks[:k])]
+
+    def topic(self, q):
+        return 1.0, 0.0, 0.0  # (best chunk, best code example, best off-topic example): clearly on topic
 
 
 # ---- GitHub link import ----

@@ -87,12 +87,17 @@ window.addEventListener("resize", () => {
 if (document.fonts) document.fonts.ready.then(placeTab);
 setView("ask");
 
-/* ---------- header: key status ---------- */
-api("/api/health").then((h) => {
+/* ---------- header: is the local model ready? ---------- */
+function checkHealth() {
   const p = $("keyStatus");
-  p.className = "keypill " + (h.api_key ? "ok" : "bad");
-  p.lastElementChild.textContent = h.api_key ? "Groq connected" : "Add GROQ_API_KEY to .env";
-}).catch(() => { $("keyStatus").className = "keypill bad"; $("keyStatus").lastElementChild.textContent = "Server offline"; });
+  return api("/api/health").then(({ llm }) => {
+    p.className = "keypill " + (llm.ready ? "ok" : "bad");
+    p.lastElementChild.textContent = llm.ready ? `Ollama · ${llm.model}` : llm.running ? "Model not installed" : "Ollama not running";
+    p.title = llm.message || "The answer model runs on this computer through Ollama.";
+  }).catch(() => { p.className = "keypill bad"; p.lastElementChild.textContent = "Server offline"; });
+}
+checkHealth();
+window.addEventListener("focus", checkHealth);  // pick up Ollama being started or a model being pulled
 
 /* ---------- repository: link or zip ---------- */
 const drop = $("drop"), zip = $("zip");
@@ -250,16 +255,23 @@ function showItem(item) {
   toTop();
   if (!item.r && !item.err) {
     $("aBody").className = "abody busy";
-    $("aBody").innerHTML = '<span class="dots"><i></i><i></i><i></i></span><span>Reading the code</span>';
-    $("aMeta").innerHTML = ""; $("sources").innerHTML = "";
+    $("aBody").innerHTML = '<span class="dots"><i></i><i></i><i></i></span><span>Reading the code on this computer. It can take a few seconds.</span>';
+    $("aMeta").innerHTML = ""; $("aWarn").innerHTML = ""; $("sources").innerHTML = "";
     return;
   }
   if (item.err) {
     $("aBody").className = "abody err"; $("aBody").textContent = item.err;
-    $("aMeta").innerHTML = ""; $("sources").innerHTML = "";
+    $("aMeta").innerHTML = ""; $("aWarn").innerHTML = ""; $("sources").innerHTML = "";
     return;
   }
   const r = item.r;
+  $("aWarn").innerHTML = (r.warnings || []).map((w) => `<li>${esc(w)}</li>`).join("");
+  if (r.blocked) {  // a guardrail refused the question: show why, in place of an answer
+    $("aBody").className = "abody blocked"; $("aBody").textContent = r.answer;
+    $("aMeta").innerHTML = `<span class="guard">Guardrail · ${r.blocked === "injection" ? "request ignored" : "not about this code"}</span>`;
+    $("sources").innerHTML = "";
+    return;
+  }
   const ok = r.citations.filter((c) => c.verified).length, total = r.citations.length, bad = total - ok;
   if (r.rewritten) { $("qNote").innerHTML = "<b>Searched for:</b> "; $("qNote").append(r.rewritten); $("qNote").hidden = false; }
   $("aBody").className = "abody";
@@ -300,7 +312,7 @@ async function ask() {
   try {
     item.r = await api("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ repo_id: state.repoId, question: q, mode: state.mode, history }) });
-  } catch (e) { item.err = e.message; }
+  } catch (e) { item.err = e.message; checkHealth(); }
   finally {
     state.busy = false; $("askBtn").disabled = !state.repoId;
     if (state.current === item) showItem(item);
@@ -445,11 +457,14 @@ $("impactResult").addEventListener("click", async (e) => {
     if (!r) return;
     if (r.summary) { out.hidden = !out.hidden; return; }
     btn.disabled = true;
-    out.className = "sumtext busy"; out.textContent = "Reading the code"; out.hidden = false;
+    out.className = "sumtext busy"; out.textContent = "Reading the code on this computer. It can take a few seconds."; out.hidden = false;
     try {
       const res = await api(`/api/repos/${state.repoId}/impact?id=${encodeURIComponent(r.target.id)}&summary=true`);
       r.summary = res.summary;
-      if (state.impact === r) { out.className = "sumtext"; out.textContent = res.summary; }
+      if (state.impact === r) {
+        out.className = "sumtext"; out.textContent = res.summary;
+        (res.warnings || []).forEach((w) => { const n = document.createElement("p"); n.className = "fine"; n.textContent = w; out.append(n); });
+      }
     } catch (err) {
       if (state.impact === r) { out.className = "sumtext err"; out.textContent = err.message; }
     } finally { btn.disabled = false; }

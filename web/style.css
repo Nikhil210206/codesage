@@ -51,6 +51,7 @@ h1, h2 { margin: 0; font-weight: 500; letter-spacing: -.03em; }
 .tabs button[data-view="repo"] { display: none; } /* the repo panel is always visible on wide screens */
 
 .keypill { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; background: var(--pill); border: 1px solid var(--pill-line); border-radius: var(--radius-pill); font: 500 14px var(--sans); white-space: nowrap; }
+.keypill > span:last-child { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 .keypill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-dim); }
 .keypill.ok .dot { background: var(--positive); }
 .keypill.bad .dot { background: var(--danger); }
@@ -161,6 +162,14 @@ details ul { margin-top: var(--space-2); }
 .verdict::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-dim); }
 .verdict.ok { color: var(--positive); } .verdict.ok::before { background: var(--positive); }
 .verdict.bad { color: var(--danger); } .verdict.bad::before { background: var(--danger); }
+
+.warns { margin-top: var(--space-2); display: flex; flex-direction: column; gap: 4px; }
+.warns:empty { display: none; }
+.warns li { display: flex; gap: 8px; font: 400 13px/1.5 var(--sans); color: var(--caution); }
+.warns li::before { content: ""; flex: none; width: 6px; height: 6px; margin-top: 8px; border-radius: 50%; background: currentColor; }
+.guard { display: inline-flex; align-items: center; gap: 7px; color: var(--caution); }
+.guard::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.abody.blocked { color: var(--ink-dim); }
 
 .snippet { margin-top: var(--space-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
 .snippet .head { padding: 10px 16px; font: 400 12.5px var(--mono); color: var(--ink-dim); border-bottom: 1px solid var(--line); }

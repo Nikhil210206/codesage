@@ -111,19 +111,18 @@ def analyze(graph: nx.DiGraph, by_id: dict[str, Chunk], node: str, max_depth: in
 
 
 def build_summary_prompt(impact: dict, code: str) -> str:
+    """The facts for the risk summary. The rules are in answer.SYSTEM_SUMMARY; the code is hidden from nothing but secrets."""
+    from .guardrails import sanitize_code
+
     t = impact["target"]
     prod = [a for a in impact["callers"] if not a["is_test"]][:15]
     tests = [a for a in impact["callers"] if a["is_test"]][:6]
     lines = "\n".join(f"- `{a['name']}` in {a['file']} ({'calls it directly' if a['depth'] == 1 else 'indirect, through ' + str(a['via'])})"
                       for a in prod) or "- none"
     covered = ", ".join(f"`{a['name']}`" for a in tests) if tests else "no tests call it"
+    safe_code = sanitize_code(code)[0][:2500]
     return (
-        "You help a developer judge the risk of changing one function in a Python repo.\n"
-        "Use ONLY the facts below. Write 2 or 3 short sentences: what it does, what could break in the code "
-        "that depends on it if its behaviour or signature changes, and what to re-test.\n"
-        "Do not invent callers. Plain sentences only: no headings, no bullet points, no dashes, no file:line citations. "
-        "Put names in `backticks`.\n\n"
-        f"## Function\n`{t['name']}` in {t['file']} (lines {t['start']}-{t['end']})\n```python\n{code[:2500]}\n```\n\n"
+        f"## Function\n`{t['name']}` in {t['file']} (lines {t['start']}-{t['end']})\n```python\n{safe_code}\n```\n\n"
         f"## Code that depends on it ({impact['stats']['total']} total)\n{lines}\n\n"
         f"## Tests\n{covered}\n\n## Risk summary"
     )

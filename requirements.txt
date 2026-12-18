@@ -1,7 +1,6 @@
-﻿fastapi
+fastapi
 uvicorn[standard]
 python-multipart
-groq
 sentence-transformers
 networkx
 numpy

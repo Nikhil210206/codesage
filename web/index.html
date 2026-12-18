@@ -23,7 +23,7 @@
         <button type="button" role="tab" data-view="impact" aria-selected="false">Impact</button>
       </nav>
 
-      <span id="keyStatus" class="keypill"><i class="dot"></i><span>Checking key</span></span>
+      <span id="keyStatus" class="keypill"><i class="dot"></i><span>Checking model</span></span>
     </header>
 
     <!-- left: the repository, how to retrieve, and past questions -->
@@ -95,6 +95,7 @@
               <p class="qnote" id="qNote" hidden></p>
               <div id="aBody" class="abody"></div>
               <div id="aMeta" class="meta-row"></div>
+              <ul id="aWarn" class="warns plain" aria-label="Notes about this answer"></ul>
               <div id="sources" class="chips" aria-label="Sources"></div>
               <div id="snippet" class="snippet" hidden></div>
             </article>
@@ -129,7 +130,7 @@
 
     <footer class="foot">
       <span><b>CodeSage</b> &middot; built by Nikhil B, a mini project for an LLM course</span>
-      <span class="foot-mid">FastAPI &middot; Groq &middot; Sentence Transformers &middot; NetworkX</span>
+      <span class="foot-mid">FastAPI &middot; Ollama &middot; Sentence Transformers &middot; NetworkX</span>
       <a href="https://github.com/Nikhil210206/codesage" target="_blank" rel="noopener">View on GitHub &nearr;</a>
     </footer>
   </div>

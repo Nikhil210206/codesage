@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from codesage import config, server
+from codesage import config, llm, server
 from codesage.answer import clean_history, needs_rewrite, rewrite_question
 from codesage.bm25 import BM25, tokenize
 from codesage.graph import build_graph
@@ -217,13 +217,14 @@ def test_symbols_and_impact_endpoints(client):
 
 def test_impact_summary_needs_a_key_and_uses_the_model(client, monkeypatch):
     rid = _upload(client)
-    monkeypatch.setattr(config, "api_key", lambda: None)
+    monkeypatch.setattr(llm, "ollama_status", lambda: {"running": False, "ready": False, "model": "m", "installed": [],
+                                                       "message": "Ollama is not running."})
     r = client.get(f"/api/repos/{rid}/impact", params={"id": "app.py::helper", "summary": True})
-    assert r.status_code == 503 and "GROQ_API_KEY" in r.json()["detail"]
+    assert r.status_code == 503 and "Ollama" in r.json()["detail"]
 
-    monkeypatch.setattr(config, "api_key", lambda: "test")
+    monkeypatch.setattr(llm, "require_ready", lambda: None)
     prompts = []
-    monkeypatch.setattr(server, "groq_generate", lambda p, max_tokens=0: prompts.append(p) or "It is called by `top`.")
+    monkeypatch.setattr(llm, "generate", lambda p, system=None, **kw: prompts.append(p) or "It is called by `top`.")
     r = client.get(f"/api/repos/{rid}/impact", params={"id": "app.py::helper", "summary": True}).json()
     assert r["summary"] == "It is called by `top`." and "`top`" in prompts[0] and "test_helper" in prompts[0]
 
@@ -236,7 +237,10 @@ def test_ask_rewrites_follow_ups_with_history(client, monkeypatch):
         def search(self, q, k):
             return [(c, 1.0) for c in self.chunks[:k]]
 
-    monkeypatch.setattr(config, "api_key", lambda: "test")
+        def topic(self, q):
+            return 1.0, 0.0, 0.0
+
+    monkeypatch.setattr(llm, "require_ready", lambda: None)
     monkeypatch.setattr(server, "build_or_load", lambda root, chunks: Stub(chunks))
     seen = {}
     monkeypatch.setattr(server, "rewrite_question", lambda q, h: seen.update(q=q, h=h) or "Who calls `helper`?")

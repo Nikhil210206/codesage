@@ -9,14 +9,11 @@ from typing import Callable
 import numpy as np
 
 from . import config
+from . import guardrails
 from .bm25 import BM25
 from .parser import Chunk
 
 EmbedFn = Callable[[list[str], str], np.ndarray]  # (texts, kind) -> (n, d); kind = "document" | "query"
-
-
-class MissingApiKey(RuntimeError):
-    """Raised when the Groq key needed for answer generation is missing."""
 
 
 @lru_cache(maxsize=1)
@@ -61,7 +58,19 @@ class Index:
         self.embed_fn = embed_fn
         self.pos = {c.id: i for i, c in enumerate(chunks)}
         self.bm25 = BM25([keyword_text(c) for c in chunks])
+        self._anchors = None  # embedded example questions, built on first use
         self.hybrid = True  # False = embeddings only (the eval flips this to compare)
+
+    def topic(self, query: str) -> tuple[float, float, float]:
+        """Cosine similarity of the query to (the best chunk, the best code question, the best off-topic question)."""
+        if self._anchors is None:
+            texts = list(guardrails.ON_TOPIC_EXAMPLES) + list(guardrails.OFF_TOPIC_EXAMPLES)
+            self._anchors = _normalize(self.embed_fn(texts, "query").astype(np.float32))
+        q = _normalize(self.embed_fn([query], "query"))[0]
+        n_on = len(guardrails.ON_TOPIC_EXAMPLES)
+        a = self._anchors @ q
+        chunk = float(np.max(self.emb @ q)) if len(self.chunks) else 0.0
+        return chunk, float(np.max(a[:n_on])), float(np.max(a[n_on:]))
 
     def search(self, query: str, k: int) -> list[tuple[Chunk, float]]:
         q = _normalize(self.embed_fn([query], "query"))[0]
