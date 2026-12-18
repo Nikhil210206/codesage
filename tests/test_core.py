@@ -108,8 +108,13 @@ def test_graph_expansion_adds_callers():
 def test_ingest_extracts_python_only(tmp_path):
     z = make_zip({"p/a.py": b"x=1", "p/readme.md": b"hi", "p/venv/x.py": b"y=1", "p/__pycache__/a.py": b"1"})
     res = safe_extract(z, tmp_path)
-    assert res.files == ["p/a.py"]
-    assert (tmp_path / res.repo_id / "src" / "p" / "a.py").exists()
+    assert res.files == ["a.py"]  # the single wrapper folder "p/" is stripped
+    assert (tmp_path / res.repo_id / "src" / "a.py").exists()
+
+
+def test_ingest_keeps_folders_when_there_are_several_roots(tmp_path):
+    res = safe_extract(make_zip({"pkg/a.py": b"x=1", "tests/b.py": b"y=1"}), tmp_path)
+    assert res.files == ["pkg/a.py", "tests/b.py"]
 
 
 @pytest.mark.parametrize("name", ["../evil.py", "a/../../evil.py", "/abs/evil.py", "C:/evil.py"])

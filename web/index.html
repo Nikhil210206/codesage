@@ -12,123 +12,108 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header class="top" id="siteHeader">
-    <a class="brand" href="#top" aria-label="CodeSage, back to top">CodeSage</a>
+  <div class="app" id="app" data-view="chat">
+    <header class="top">
+      <a class="brand" href="/" aria-label="CodeSage">CodeSage</a>
 
-    <nav class="navpill" id="navpill" aria-label="Sections">
-      <span class="ind" aria-hidden="true"></span>
-      <a href="#top" data-nav>Ask</a>
-      <a href="#answerFrame" data-nav>Answer</a>
-      <a href="#graphFrame" data-nav>Graph</a>
-    </nav>
+      <nav class="tabs" id="tabs" role="tablist" aria-label="Views">
+        <span class="ind" aria-hidden="true"></span>
+        <button type="button" role="tab" data-view="repo" class="only-sm">Repo</button>
+        <button type="button" role="tab" data-view="chat" class="on" aria-selected="true">Chat</button>
+        <button type="button" role="tab" data-view="map" aria-selected="false">Map</button>
+      </nav>
 
-    <div class="live">
-      <b id="clock" class="clock hide-sm">--:--</b>
       <span id="keyStatus" class="keypill"><i class="dot"></i><span>Checking key</span></span>
-    </div>
-  </header>
+    </header>
 
-  <main>
-    <section class="page" id="top">
-      <h1 id="headline">Ask your codebase. <em>Every answer cites its lines.</em></h1>
-      <p class="lead reveal">Paste a GitHub link or upload a Python repo as a .zip, then ask a question in plain English. Each citation is checked against the code that was retrieved.</p>
-
-      <div class="card reveal" id="controls">
-        <label class="lbl" id="lblRepo" for="repoUrl">Repository</label>
+    <!-- left: choose the repository and how to retrieve -->
+    <aside class="side" id="side">
+      <section class="block">
+        <label class="lbl" for="repoUrl">GitHub link</label>
         <div class="urlrow">
-          <input id="repoUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://github.com/owner/repo">
+          <input id="repoUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="github.com/owner/repo">
           <button id="importBtn" type="button" class="btn secondary">Import</button>
         </div>
-        <p class="or"><span>or upload a zip</span></p>
+        <p class="or"><span>or</span></p>
         <label id="drop" class="drop" tabindex="0">
           <input type="file" id="zip" accept=".zip" hidden>
-          <strong>Drop a .zip here</strong>
-          <span>or click to choose a file. Python only, up to 50 MB.</span>
+          <strong>Upload a .zip</strong>
+          <span>Drop it here or click. Python only, up to 50 MB.</span>
         </label>
         <div id="uploadStatus" class="status" role="status"></div>
-        <dl id="stats" class="stats" hidden></dl>
+      </section>
+
+      <section class="block repo" id="repoCard" hidden>
+        <span class="lbl">Current repository</span>
+        <strong id="repoName" class="repo-name"></strong>
+        <dl id="stats" class="stats"></dl>
         <details id="skippedBox" hidden><summary>Skipped files</summary><ul id="skipped" class="plain"></ul></details>
+      </section>
 
-        <span class="lbl" id="lblQ">Question</span>
-        <textarea id="question" rows="4" placeholder="What happens when a zip is uploaded?" disabled></textarea>
+      <section class="block">
+        <span class="lbl">Retrieval</span>
+        <div class="seg" id="seg" data-mode="graph" role="radiogroup" aria-label="Retrieval mode">
+          <span class="ind" aria-hidden="true"></span>
+          <button type="button" data-mode="baseline" role="radio" aria-checked="false">Baseline</button>
+          <button type="button" data-mode="graph" role="radio" aria-checked="true" class="on">Graph</button>
+        </div>
+        <p class="hint" id="modeHint">Graph adds the callers and callees of the top matches, so cross-file questions get fuller answers.</p>
+      </section>
+    </aside>
 
-        <div class="askrow">
-          <div class="seg" id="seg" data-mode="graph" role="radiogroup" aria-label="Retrieval mode">
-            <span class="ind" aria-hidden="true"></span>
-            <button type="button" data-mode="baseline" role="radio" aria-checked="false">Baseline</button>
-            <button type="button" data-mode="graph" role="radio" aria-checked="true" class="on">Graph</button>
+    <!-- right: the conversation, or the retrieval map -->
+    <main class="stage">
+      <section class="view view-chat" id="chatView" aria-label="Conversation">
+        <div class="thread" id="thread">
+          <div class="thread-inner" id="threadInner">
+            <div class="empty" id="empty">
+              <h1 id="headline">Ask your codebase.</h1>
+              <p class="lead">Import a Python repo, then ask in plain English. You get a short answer and the exact lines it came from, each one checked.</p>
+              <div class="ideas" id="ideas" aria-label="Example questions">
+                <button type="button">What does this project do?</button>
+                <button type="button">Where does the program start?</button>
+                <button type="button">How are errors handled?</button>
+                <button type="button">Which files matter most?</button>
+              </div>
+              <p class="step" id="step">Start by importing a repository: paste a GitHub link or upload a zip.</p>
+            </div>
           </div>
-          <button id="askBtn" class="btn primary" disabled>Ask<span class="disc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"></path></svg></span></button>
         </div>
-        <p class="hint" id="modeHint">Graph adds the callers and callees of the top matches.</p>
-      </div>
-    </section>
 
-    <section class="page" id="answerFrame" aria-label="Answer">
-      <div class="head">
-        <h2>Answer</h2>
-        <span class="meta" id="winMeta">No question yet</span>
-        <span id="verdict" class="verdict" role="status"></span>
-      </div>
-      <div class="card">
-        <div id="answerStatus" class="status" role="status"></div>
-        <div id="answer" class="answer empty">
-          <p>Import a repo, then ask a question. The answer appears here with line-level citations like</p>
-          <p><code class="inline">[codesage/answer.py:88-90]</code></p>
+        <form class="composer" id="composer" autocomplete="off">
+          <textarea id="question" rows="1" placeholder="Import a repository to start asking" aria-label="Your question" disabled></textarea>
+          <button id="askBtn" class="send" type="submit" aria-label="Ask" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"></path></svg>
+          </button>
+        </form>
+        <p class="composer-hint">Enter to send, Shift+Enter for a new line.</p>
+      </section>
+
+      <section class="view view-map" id="mapView" aria-label="Retrieval map" hidden>
+        <div class="map-head">
+          <h2>Retrieval map</h2>
+          <p>The code CodeSage pulled in to answer your last question, and how those pieces call each other.</p>
         </div>
-        <div id="sourcesBox" hidden>
-          <span class="lbl">Sources</span>
-          <div id="cites" class="chips"></div>
+        <div class="map-field">
+          <div id="mapBox" class="mapbox" role="img" aria-label="Graph of the code chunks used for the last answer"></div>
+          <div class="map-foot">
+            <div class="legend">
+              <span><i class="k seed"></i>Best match</span>
+              <span><i class="k caller"></i>Calls a match</span>
+              <span><i class="k callee"></i>Called by a match</span>
+            </div>
+            <p id="mapInfo" class="map-info">Click a dot to see which code it is.</p>
+          </div>
         </div>
-        <div id="snippet" class="snippet" hidden></div>
-        <details id="ctxBox" hidden><summary>Retrieved context (<span id="ctxCount">0</span>)</summary><ul id="ctx" class="ctx plain"></ul></details>
-      </div>
-    </section>
+      </section>
+    </main>
 
-    <section class="page" id="graphFrame" aria-label="Call graph">
-      <div class="head">
-        <h2>Call graph</h2>
-        <span class="meta" id="graphMeta">Import a repo to see it</span>
-      </div>
-      <div class="card flush">
-        <div id="graphBox" class="graphbox" role="img" aria-label="Call and import graph of the uploaded repository"></div>
-        <p class="legend"><span><i class="k used"></i>Used for the last answer</span><span><i class="k"></i>Other chunks</span></p>
-      </div>
-    </section>
-  </main>
-
-  <footer class="foot">
-    <div class="foot-grid">
-      <div class="foot-brand">
-        <a class="brand" href="#top">CodeSage</a>
-        <p>Ask questions about a Python codebase. Every answer cites the file and lines it came from, and each citation is checked.</p>
-      </div>
-      <nav class="foot-col" aria-label="Page">
-        <span>Page</span>
-        <a href="#top">Ask</a>
-        <a href="#answerFrame">Answer</a>
-        <a href="#graphFrame">Call graph</a>
-      </nav>
-      <div class="foot-col">
-        <span>How it works</span>
-        <b>1. Import a repo</b>
-        <b>2. Parse and build the call graph</b>
-        <b>3. Retrieve the closest code</b>
-        <b>4. Answer with checked citations</b>
-      </div>
-      <div class="foot-col">
-        <span>Built with</span>
-        <b>FastAPI</b>
-        <b>Groq</b>
-        <b>Sentence Transformers</b>
-        <b>NetworkX</b>
-      </div>
-    </div>
-    <div class="foot-row">
-      <span>Built by Nikhil B. A mini project for an LLM course.</span>
+    <footer class="foot">
+      <span><b>CodeSage</b> &middot; built by Nikhil B, a mini project for an LLM course</span>
+      <span class="foot-mid">FastAPI &middot; Groq &middot; Sentence Transformers &middot; NetworkX</span>
       <a href="https://github.com/Nikhil210206/codesage" target="_blank" rel="noopener">View on GitHub &nearr;</a>
-    </div>
-  </footer>
+    </footer>
+  </div>
 
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>

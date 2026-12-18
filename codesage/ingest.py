@@ -60,8 +60,13 @@ def safe_extract(data: bytes, cache_dir=None) -> IngestResult:
     # Validate everything first so a bad archive writes nothing.
     wanted: list[tuple[zipfile.ZipInfo, PurePosixPath]] = []
     skipped: list[str] = []
+    # A zip with a single top-level folder (GitHub's "repo-main/" wrapper) is shown without it.
+    all_parts = [_check_name(i.filename).parts for i in infos]
+    strip_root = bool(all_parts) and len({parts[0] for parts in all_parts}) == 1 and all(len(parts) > 1 for parts in all_parts)
     for info in infos:
         p = _check_name(info.filename)
+        if strip_root:
+            p = PurePosixPath(*p.parts[1:])
         if _is_symlink(info):
             raise IngestError(f"symlink in archive: {info.filename!r}")
         if any(part in config.SKIP_DIRS for part in p.parts[:-1]):

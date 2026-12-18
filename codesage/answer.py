@@ -15,6 +15,16 @@ CITE_RE = re.compile(
 
 GenerateFn = Callable[[str], str]
 
+# Models sometimes emit look-alike characters (non-breaking hyphens, full-width brackets,
+# zero-width spaces). Normalise them so citations parse and display correctly.
+_TRANSLATE = {**{c: "-" for c in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"},
+              "\u2044": "/", "\u2215": "/", "\u3010": "[", "\uff3b": "[", "\u3011": "]", "\uff3d": "]",
+              "\u202f": " ", "\u00a0": " ", **{c: None for c in "\u200b\u200c\u200d\u2060\ufeff"}}
+
+
+def normalize_text(text: str) -> str:
+    return text.translate({ord(k): v for k, v in _TRANSLATE.items()})
+
 
 class ModelError(RuntimeError):
     """A model-provider failure with a user-friendly message and an HTTP status to surface."""
@@ -33,10 +43,16 @@ def build_prompt(question: str, retrieved: list[Retrieved]) -> str:
         blocks.append(f"### [{c.file}:{c.start}-{c.end}] {c.name} ({c.kind})\n```python\n{code}\n```")
     context = "\n\n".join(blocks)
     return (
-        "You are CodeSage, an assistant that answers questions about a Python codebase.\n"
-        "Use ONLY the code context below. If the context does not contain the answer, say so.\n"
-        "Cite every claim with the exact label format [path/file.py:START-END] taken from the "
-        "context headers. Never invent a file or line range.\n\n"
+        "You are CodeSage. You answer questions about a Python codebase, using ONLY the code context below.\n\n"
+        "Style rules (important):\n"
+        "- Answer the question directly. The first sentence IS the answer. No intro, no recap, no closing summary.\n"
+        "- Be short: usually 1 to 4 sentences, under about 80 words. Only if the question asks how something works "
+        "or for steps, use at most 5 short bullet points.\n"
+        "- No headings, no bold labels, no code blocks unless the user asks for code.\n"
+        "- Put function, class and file names in `backticks`.\n"
+        "- After each claim add a citation in exactly this form: [path/file.py:START-END], copied from the context "
+        "headers. Use at most 3 citations in total. Never invent a file or a line range.\n"
+        "- If the context does not contain the answer, say so in one sentence.\n\n"
         f"## Context\n{context}\n\n## Question\n{question}\n\n## Answer"
     )
 
@@ -53,6 +69,8 @@ def groq_generate(prompt: str) -> str:
             model=config.ANSWER_MODEL,
             messages=[{"role": "user", "content": prompt}],
             temperature=0.1,
+            max_completion_tokens=1500,
+            reasoning_effort="low",  # short, fast answers; the style rules do the rest
         )
     except groq.AuthenticationError:
         raise ModelError("Groq rejected the API key. Check GROQ_API_KEY in .env.", 401)
@@ -65,7 +83,7 @@ def groq_generate(prompt: str) -> str:
         raise ModelError("Could not reach Groq. Check your internet connection.", 503)
     except groq.APIStatusError as e:
         raise ModelError(f"Groq returned an error ({e.status_code}). Try again.", 502)
-    return res.choices[0].message.content or ""
+    return normalize_text(res.choices[0].message.content or "")
 
 
 def parse_citations(text: str) -> list[dict]:
@@ -106,6 +124,6 @@ def verify_citations(citations: list[dict], retrieved: list[Retrieved]) -> list[
 
 def answer_question(question: str, retrieved: list[Retrieved],
                     generate: GenerateFn = groq_generate) -> dict:
-    text = generate(build_prompt(question, retrieved))
+    text = normalize_text(generate(build_prompt(question, retrieved)))
     cites = verify_citations(parse_citations(text), retrieved)
     return {"answer": text, "citations": cites}
