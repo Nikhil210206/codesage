@@ -1,6 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const state = { repoId: null, repoName: "", mode: "graph", busy: false, last: null, graphData: null, network: null, mapFor: null, view: "chat" };
+const state = { repoId: null, repoName: "", mode: "graph", busy: false, history: [], current: null, last: null, graphData: null, network: null, mapFor: null, view: "ask" };
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -28,10 +28,9 @@ function lift(targets, opts = {}) {
   gsap.from(targets, { opacity: 0, y: 14, duration: 0.7, ease: ease(), stagger: 0.06, clearProps: "opacity,transform", ...opts });
 }
 
-function toBottom(smooth = true) {
-  const t = $("thread");
-  if (lenis) lenis.scrollTo(t.scrollHeight, { duration: smooth ? 0.8 : 0, immediate: !smooth });
-  else t.scrollTo({ top: t.scrollHeight, behavior: smooth && !reduceMotion ? "smooth" : "auto" });
+function toTop() {
+  if (lenis) lenis.scrollTo(0, { immediate: true });
+  else $("work").scrollTop = 0;
 }
 
 if (window.gsap) {
@@ -43,7 +42,7 @@ if (window.gsap) {
     }
     gsap.matchMedia().add("(prefers-reduced-motion: no-preference)", () => {
       if (window.Lenis) {
-        lenis = new Lenis({ wrapper: $("thread"), content: $("threadInner"), lerp: 0.1 });
+        lenis = new Lenis({ wrapper: $("work"), content: $("workInner"), lerp: 0.1 });
         const tick = (t) => lenis.raf(t * 1000);
         gsap.ticker.add(tick);
         gsap.ticker.lagSmoothing(0);
@@ -52,6 +51,7 @@ if (window.gsap) {
     });
     gsap.from(".tabs", { clipPath: "inset(0 50% 0 50% round 999px)", duration: 0.8, ease: ease(), clearProps: "clipPath" });
     gsap.from(".side .block", { opacity: 0, y: 14, duration: 0.7, ease: ease(), stagger: 0.08, clearProps: "opacity,transform" });
+    gsap.from("#composer", { opacity: 0, y: -10, duration: 0.7, ease: ease(), clearProps: "opacity,transform" });
     if (window.SplitText && !reduceMotion) {
       const split = SplitText.create("#headline", { type: "words" });
       gsap.from(split.words, { opacity: 0, y: 12, duration: 0.8, ease: ease(), stagger: 0.08 });
@@ -60,7 +60,7 @@ if (window.gsap) {
   } catch (_) { /* the page works without motion */ }
 }
 
-/* ---------- tabs: Chat / Map (and Repo on small screens) ---------- */
+/* ---------- tabs: Ask / Map (and Repo on small screens) ---------- */
 const tabs = $("tabs"), tabInd = tabs.querySelector(".ind"), tabBtns = [...tabs.querySelectorAll("button")];
 
 function placeTab() {
@@ -74,7 +74,7 @@ function setView(v) {
   state.view = v;
   $("app").dataset.view = v;
   tabBtns.forEach((b) => { const on = b.dataset.view === v; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
-  $("chatView").hidden = v === "map";
+  $("askView").hidden = v === "map";
   $("mapView").hidden = v !== "map";
   placeTab();
   if (v === "map") renderMap();
@@ -82,10 +82,10 @@ function setView(v) {
 tabBtns.forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
 window.addEventListener("resize", () => {
   placeTab();
-  if (window.innerWidth > 860 && state.view === "repo") setView("chat"); // the repo panel is always visible on wide screens
+  if (window.innerWidth > 860 && state.view === "repo") setView("ask"); // the repo panel is always visible on wide screens
 });
 if (document.fonts) document.fonts.ready.then(placeTab);
-setView("chat");
+setView("ask");
 
 /* ---------- header: key status ---------- */
 api("/api/health").then((h) => {
@@ -104,9 +104,10 @@ zip.addEventListener("change", () => { if (zip.files[0]) upload(zip.files[0]); z
 
 function newRepo(r, name) {
   state.repoId = r.repo_id; state.repoName = name; state.last = null; state.graphData = null; state.mapFor = null;
+  state.history = []; state.current = null;
   if (state.network) { state.network.destroy(); state.network = null; }
-  $("threadInner").querySelectorAll(".turn").forEach((t) => t.remove());
-  $("empty").hidden = false; $("empty").classList.add("ready");
+  renderHistory();
+  $("result").hidden = true; $("empty").hidden = false; $("empty").classList.add("ready");
   $("repoName").textContent = name;
   $("stats").innerHTML = [["Files", r.files], ["Chunks", r.chunks], ["Links", r.edges], ["Skipped", r.skipped.length]]
     .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
@@ -118,7 +119,7 @@ function newRepo(r, name) {
   $("askBtn").disabled = false;
   lift("#repoCard");
   if (state.view === "map") renderMap();
-  if (window.innerWidth <= 860) setView("chat");
+  if (window.innerWidth <= 860) setView("ask");
   q.focus({ preventScroll: true });
 }
 
@@ -160,12 +161,9 @@ seg.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => 
     : "Baseline uses only the 5 most similar chunks of code.";
 }));
 
-/* ---------- answer rendering ---------- */
-const shortCite = (c) => `${c.file.split("/").pop()}:${c.start}-${c.end}`;
-const citeLabel = (c) => `${esc(shortCite(c))}${c.verified ? "" : ' <span class="w">not verified</span>'}`;
-
+/* ---------- answer text: numbered references ---------- */
 function inline(html) {
-  // html is already escaped; add inline code, bold, italics, headings and bullets safely
+  // html is already escaped; add inline code, bold, headings and bullets safely
   return html.replace(/`([^`\n]+)`/g, '<code class="inline">$1</code>')
              .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
              .replace(/^#{1,4}\s+(.+)$/gm, "<strong>$1</strong>")
@@ -173,12 +171,12 @@ function inline(html) {
 }
 
 function linkCites(html, cites) {
-  // swap each cited label for a placeholder first, so shorter labels can't match inside longer ones
+  // swap each cited label for a private-use marker first, so shorter labels can't match inside longer ones
   [...cites.keys()].sort((a, b) => (cites[b].label || "").length - (cites[a].label || "").length).forEach((i) => {
     const label = cites[i].label;
     if (!label) return;
     const L = reEsc(esc(label));
-    html = html.replace(new RegExp(`\\[${L}\\]|\`${L}\`|\\(${L}\\)|${L}`, "g"), `\uE000${i}\uE001`); // private-use markers never collide with digits in the text
+    html = html.replace(new RegExp(`\\s*(?:\\[${L}\\]|\`${L}\`|\\(${L}\\)|${L})`, "g"), `\uE000${i}\uE001`);
   });
   return html;
 }
@@ -190,50 +188,110 @@ function renderAnswer(text, cites) {
     : inline(linkCites(p.replace(/^\s+|\s+$/g, ""), cites)))).join("");
   return html.replace(/\uE000(\d+)\uE001/g, (_, i) => {
     const c = cites[+i];
-    return `<button type="button" class="cite${c.verified ? "" : " bad"}" data-i="${i}" title="${c.verified ? "Verified: inside a retrieved chunk" : "Not verified: not inside any retrieved chunk"}">${citeLabel(c)}</button>`;
+    return `<button type="button" class="cite-n${c.verified ? "" : " bad"}" data-i="${i}" title="${esc(c.file)}:${c.start}-${c.end}${c.verified ? "" : " (not verified)"}">${+i + 1}</button>`;
   });
 }
 
-/* ---------- ask: a chat thread, one turn per question ---------- */
-function addTurn(q) {
-  const el = document.createElement("article");
-  el.className = "turn";
-  el.innerHTML = '<div class="q"></div><div class="a"><div class="abody busy"><span class="dots"><i></i><i></i><i></i></span><span>Reading the code</span></div></div>';
-  el.querySelector(".q").textContent = q;
-  $("empty").hidden = true;
-  $("threadInner").append(el);
-  lift(el, { stagger: 0 });
-  toBottom();
-  return el;
+/* ---------- evidence: the cited code, with a light Python highlight ---------- */
+const TOKEN = /(#.*$)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(def|class|return|if|elif|else|for|while|in|not|and|or|is|import|from|as|try|except|finally|raise|with|lambda|yield|None|True|False|pass|break|continue|async|await|global|assert)\b|\b(\d+(?:\.\d+)?)\b/g;
+function highlight(line) {
+  let out = "", last = 0, m;
+  TOKEN.lastIndex = 0;
+  while ((m = TOKEN.exec(line))) {
+    out += esc(line.slice(last, m.index));
+    const cls = m[1] ? "tk-c" : m[2] ? "tk-s" : m[3] ? "tk-k" : "tk-n";
+    out += `<span class="${cls}">${esc(m[0])}</span>`;
+    last = m.index + m[0].length;
+  }
+  return out + esc(line.slice(last));
 }
 
-function failTurn(el, msg) {
-  el.querySelector(".a").innerHTML = `<div class="abody err">${esc(msg)}</div>`;
-  toBottom();
+const EV_MAX = 40; // lines shown per card
+async function evidenceCard(c, i, repoId) {
+  const head = `<header><span class="num">${i + 1}</span><span class="path" title="${esc(c.file)}">${esc(c.file)}</span><span class="rng">${c.start}-${c.end}</span>` +
+    `<span class="state ${c.verified ? "ok" : "bad"}">${c.verified ? "Verified" : "Not verified"}</span></header>`;
+  try {
+    const to = Math.min(c.end, c.start + EV_MAX - 1);
+    const r = await api(`/api/repos/${repoId}/file?path=${encodeURIComponent(c.file)}&start=${c.start}&end=${to}`);
+    const lines = r.lines.map((l) => `<span class="ln on"><i>${l.n}</i>${highlight(l.text)}</span>`).join("");
+    const more = c.end > to ? `<div class="more">Showing the first ${EV_MAX} of ${c.end - c.start + 1} cited lines.</div>` : "";
+    return `<article class="ev" id="ev-${i}" data-i="${i}">${head}<pre>${lines}</pre>${more}</article>`;
+  } catch (_) {
+    return `<article class="ev" id="ev-${i}" data-i="${i}">${head}<p class="note">${c.verified ? "Could not load this code." : "This file or line range is not in the retrieved code."}</p></article>`;
+  }
 }
 
-function fillTurn(el, r) {
-  el._cites = r.citations;
+function focusEvidence(i) {
+  const el = $(`ev-${i}`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "nearest" });
+  el.classList.add("flash");
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove("flash")));
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".cite-n");
+  if (b) focusEvidence(+b.dataset.i);
+});
+
+/* ---------- history ---------- */
+function renderHistory() {
+  const box = $("historyBox");
+  box.hidden = !state.history.length;
+  $("history").innerHTML = state.history.map((h, i) =>
+    `<li><button type="button" data-i="${i}" class="${h === state.current ? "on" : ""}" title="${esc(h.q)}">${esc(h.q)}</button></li>`).reverse().join("");
+}
+$("history").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (b && state.history[+b.dataset.i]) { showItem(state.history[+b.dataset.i]); if (window.innerWidth <= 860) setView("ask"); }
+});
+
+/* ---------- showing one question with its answer and evidence ---------- */
+function showItem(item) {
+  state.current = item;
+  $("empty").hidden = true; $("result").hidden = false;
+  $("qTitle").textContent = item.q;
+  renderHistory();
+  toTop();
+  if (!item.r && !item.err) {
+    $("aBody").className = "abody busy";
+    $("aBody").innerHTML = '<span class="dots"><i></i><i></i><i></i></span><span>Reading the code</span>';
+    $("aMeta").innerHTML = ""; $("ctxBox").hidden = true;
+    $("evCount").textContent = "";
+    $("evList").innerHTML = '<p class="ev-empty">The code behind each reference will appear here.</p>';
+    return;
+  }
+  if (item.err) {
+    $("aBody").className = "abody err"; $("aBody").textContent = item.err;
+    $("aMeta").innerHTML = ""; $("ctxBox").hidden = true;
+    $("evCount").textContent = ""; $("evList").innerHTML = "";
+    return;
+  }
+  const r = item.r;
   const ok = r.citations.filter((c) => c.verified).length, total = r.citations.length, bad = total - ok;
-  const verdict = !total ? "" : bad
+  $("aBody").className = "abody";
+  $("aBody").innerHTML = r.answer.trim() ? renderAnswer(r.answer, r.citations) : "The model returned an empty answer.";
+  $("aMeta").innerHTML = (!total ? '<span>No references in this answer</span>' : bad
     ? `<span class="verdict bad">${bad} of ${total} not verified</span>`
-    : `<span class="verdict ok">${ok}/${total} citations verified</span>`;
-  const sources = r.citations.map((c, i) =>
-    `<button type="button" class="cite${c.verified ? "" : " bad"}" data-i="${i}">${esc(c.file)}:${c.start}-${c.end}${c.verified ? "" : ' <span class="w">not verified</span>'}</button>`).join("");
-  const ctx = r.retrieved.map((x) =>
+    : `<span class="verdict ok">${ok}/${total} references verified</span>`) +
+    `<span>${r.mode === "graph" ? "Graph" : "Baseline"} · ${r.retrieved.length} chunks</span>`;
+  $("ctx").innerHTML = r.retrieved.map((x) =>
     `<li><span class="where"><b>${esc(x.name)}</b>${esc(x.file)}:${x.start}-${x.end}</span><span class="role ${esc(x.reason)}">${esc(x.reason)}</span></li>`).join("");
-  el.querySelector(".a").innerHTML =
-    `<div class="abody">${r.answer.trim() ? renderAnswer(r.answer, r.citations) : "The model returned an empty answer."}</div>` +
-    `<div class="meta-row">${verdict}<span>${r.mode === "graph" ? "Graph" : "Baseline"} · ${r.retrieved.length} chunks</span></div>` +
-    (total ? `<div class="chips" aria-label="Sources">${sources}</div>` : "") +
-    '<div class="snippet" hidden></div>' +
-    `<details><summary>Retrieved code (${r.retrieved.length})</summary><ul class="ctx plain">${ctx}</ul></details>`;
-  lift(el.querySelectorAll(".abody, .meta-row, .chips"), { y: 10 });
-  toBottom();
+  $("ctxCount").textContent = r.retrieved.length; $("ctxBox").hidden = false;
+  $("evCount").textContent = total ? `${total} ${total === 1 ? "reference" : "references"}` : "";
+  state.last = r;
+  lift("#aBody, #aMeta", { y: 10 });
+  if (item.evHtml) { $("evList").innerHTML = item.evHtml; return; }
+  if (!total) { $("evList").innerHTML = '<p class="ev-empty">This answer has no references. Try asking about a specific function or file.</p>'; return; }
+  $("evList").innerHTML = '<p class="ev-empty">Loading the cited code</p>';
+  Promise.all(r.citations.map((c, i) => evidenceCard(c, i, state.repoId))).then((cards) => {
+    item.evHtml = cards.join("");
+    if (state.current === item) { $("evList").innerHTML = item.evHtml; lift("#evList .ev", { y: 10 }); }
+  });
 }
 
+/* ---------- ask ---------- */
 const composer = $("composer"), qbox = $("question");
-function autosize() { qbox.style.height = "auto"; qbox.style.height = Math.min(qbox.scrollHeight, 140) + "px"; }
+function autosize() { qbox.style.height = "auto"; qbox.style.height = Math.min(qbox.scrollHeight, 120) + "px"; }
 qbox.addEventListener("input", autosize);
 qbox.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); composer.requestSubmit(); } });
 composer.addEventListener("submit", (e) => { e.preventDefault(); ask(); });
@@ -249,35 +307,20 @@ async function ask() {
   if (!state.repoId || !q || state.busy) return;
   state.busy = true; $("askBtn").disabled = true;
   qbox.value = ""; autosize();
-  const turn = addTurn(q);
+  const item = { q, r: null, err: null, evHtml: null };
+  state.history.push(item);
+  showItem(item);
+  if (state.view === "map") setView("ask");
   try {
-    const r = await api("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" },
+    item.r = await api("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ repo_id: state.repoId, question: q, mode: state.mode }) });
-    fillTurn(turn, r);
-    state.last = r; state.mapFor = null;
-  } catch (e) { failTurn(turn, e.message); }
-  finally { state.busy = false; $("askBtn").disabled = !state.repoId; qbox.focus({ preventScroll: true }); }
-}
-
-/* a citation opens the cited lines, with a little code around them */
-document.addEventListener("click", (e) => {
-  const b = e.target.closest(".cite");
-  const turn = b && b.closest(".turn");
-  if (turn && turn._cites && turn._cites[+b.dataset.i]) showSnippet(turn, turn._cites[+b.dataset.i]);
-});
-
-async function showSnippet(turn, c) {
-  const box = turn.querySelector(".snippet");
-  const from = Math.max(1, c.start - 2), to = Math.min(c.end + 2, c.start + 15); // long ranges show their first lines only
-  const cut = c.end + 2 > to;
-  try {
-    const r = await api(`/api/repos/${state.repoId}/file?path=${encodeURIComponent(c.file)}&start=${from}&end=${to}`);
-    box.innerHTML = `<div class="head">${esc(r.path)}:${c.start}-${c.end}</div><pre>` +
-      r.lines.map((l) => `<span class="ln${l.n >= c.start && l.n <= c.end ? " on" : ""}"><span>${l.n}</span>${esc(l.text)}</span>`).join("") + `</pre>${cut ? `<div class="head more">Showing the first lines of ${c.end - c.start + 1}. The citation covers ${esc(r.path)}:${c.start}-${c.end}.</div>` : ""}`;
-  } catch (err) { box.innerHTML = `<div class="head">Could not load this snippet: ${esc(err.message)}</div>`; }
-  box.hidden = false;
-  lift(box, { stagger: 0 });
-  box.scrollIntoView({ behavior: "auto", block: "nearest" });
+    state.mapFor = null;
+  } catch (e) { item.err = e.message; }
+  finally {
+    state.busy = false; $("askBtn").disabled = !state.repoId;
+    if (state.current === item) showItem(item);
+    qbox.focus({ preventScroll: true });
+  }
 }
 
 /* ---------- retrieval map: only the code used for the last answer ---------- */

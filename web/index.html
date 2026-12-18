@@ -12,21 +12,21 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <div class="app" id="app" data-view="chat">
+  <div class="app" id="app" data-view="ask">
     <header class="top">
       <a class="brand" href="/" aria-label="CodeSage">CodeSage</a>
 
       <nav class="tabs" id="tabs" role="tablist" aria-label="Views">
         <span class="ind" aria-hidden="true"></span>
         <button type="button" role="tab" data-view="repo" class="only-sm">Repo</button>
-        <button type="button" role="tab" data-view="chat" class="on" aria-selected="true">Chat</button>
+        <button type="button" role="tab" data-view="ask" class="on" aria-selected="true">Ask</button>
         <button type="button" role="tab" data-view="map" aria-selected="false">Map</button>
       </nav>
 
       <span id="keyStatus" class="keypill"><i class="dot"></i><span>Checking key</span></span>
     </header>
 
-    <!-- left: choose the repository and how to retrieve -->
+    <!-- left: the repository, how to retrieve, and past questions -->
     <aside class="side" id="side">
       <section class="block">
         <label class="lbl" for="repoUrl">GitHub link</label>
@@ -59,16 +59,28 @@
         </div>
         <p class="hint" id="modeHint">Graph adds the callers and callees of the top matches, so cross-file questions get fuller answers.</p>
       </section>
+
+      <section class="block history" id="historyBox" hidden>
+        <span class="lbl">Questions</span>
+        <ul id="history" class="plain"></ul>
+      </section>
     </aside>
 
-    <!-- right: the conversation, or the retrieval map -->
     <main class="stage">
-      <section class="view view-chat" id="chatView" aria-label="Conversation">
-        <div class="thread" id="thread">
-          <div class="thread-inner" id="threadInner">
+      <!-- ask: the question on top, the answer and its evidence side by side -->
+      <section class="view view-ask" id="askView" aria-label="Ask">
+        <form class="ask" id="composer" autocomplete="off">
+          <textarea id="question" rows="1" placeholder="Import a repository to start asking" aria-label="Your question" disabled></textarea>
+          <button id="askBtn" class="send" type="submit" aria-label="Ask" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+          </button>
+        </form>
+
+        <div class="work" id="work">
+          <div class="work-inner" id="workInner">
             <div class="empty" id="empty">
               <h1 id="headline">Ask your codebase.</h1>
-              <p class="lead">Import a Python repo, then ask in plain English. You get a short answer and the exact lines it came from, each one checked.</p>
+              <p class="lead">Get a short answer with numbered references, and see the exact lines behind each one, checked against the code that was actually retrieved.</p>
               <div class="ideas" id="ideas" aria-label="Example questions">
                 <button type="button">What does this project do?</button>
                 <button type="button">Where does the program start?</button>
@@ -77,16 +89,22 @@
               </div>
               <p class="step" id="step">Start by importing a repository: paste a GitHub link or upload a zip.</p>
             </div>
+
+            <article class="result" id="result" hidden>
+              <section class="answer-pane" aria-label="Answer">
+                <h2 class="qtitle" id="qTitle"></h2>
+                <div id="aBody" class="abody"></div>
+                <div id="aMeta" class="meta-row"></div>
+                <details id="ctxBox" hidden><summary>Retrieved code (<span id="ctxCount">0</span>)</summary><ul id="ctx" class="ctx plain"></ul></details>
+              </section>
+
+              <aside class="evidence" aria-label="Evidence" data-lenis-prevent>
+                <div class="ev-head"><b>Evidence</b><span id="evCount"></span></div>
+                <div id="evList" class="ev-list"></div>
+              </aside>
+            </article>
           </div>
         </div>
-
-        <form class="composer" id="composer" autocomplete="off">
-          <textarea id="question" rows="1" placeholder="Import a repository to start asking" aria-label="Your question" disabled></textarea>
-          <button id="askBtn" class="send" type="submit" aria-label="Ask" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"></path></svg>
-          </button>
-        </form>
-        <p class="composer-hint">Enter to send, Shift+Enter for a new line.</p>
       </section>
 
       <section class="view view-map" id="mapView" aria-label="Retrieval map" hidden>
