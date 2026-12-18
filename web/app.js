@@ -20,7 +20,7 @@ async function api(path, opts) {
 /* ---------- key status ---------- */
 api("/api/health").then((h) => {
   const p = $("keyStatus");
-  p.textContent = h.api_key ? "Gemini key loaded" : "No GEMINI_API_KEY in .env";
+  p.textContent = h.api_key ? "Groq key loaded" : "No GROQ_API_KEY in .env";
   p.className = "pill " + (h.api_key ? "ok" : "bad");
 }).catch(() => { $("keyStatus").textContent = "server offline"; $("keyStatus").className = "pill bad"; });
 
@@ -77,7 +77,7 @@ async function ask() {
   if (!state.repoId) return setStatus(st, "Upload a repo first.", "err");
   if (!q) return setStatus(st, "Type a question first.", "err");
   $("askBtn").disabled = true;
-  setStatus(st, "Retrieving and asking Gemini… (first question embeds the repo)", "busy");
+  setStatus(st, "Retrieving and asking Groq… (the first question embeds the repo locally, which can take a moment)", "busy");
   $("snippet").hidden = true;
   try {
     const r = await api("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" },

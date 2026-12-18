@@ -82,6 +82,8 @@ def ask(body: AskBody):
     if body.mode not in ("baseline", "graph"):
         raise HTTPException(400, "mode must be 'baseline' or 'graph'")
     repo = _load(body.repo_id)
+    if not config.api_key():  # fail fast, before the slow first-time embedding
+        raise HTTPException(503, "GROQ_API_KEY is not set. Add it to .env and restart the server.")
     try:
         if repo.index is None:
             repo.index = build_or_load(repo.root, repo.chunks)

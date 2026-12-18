@@ -1,6 +1,6 @@
-# CodeSage
+﻿# CodeSage
 
-Codebase understanding assistant with dependency-graph-aware RAG for Python repositories, powered by the Gemini API.
+Codebase understanding assistant with dependency-graph-aware RAG for Python repositories, with answers from the Groq API and embeddings that run locally.
 
 Upload a ZIP of a Python project. CodeSage indexes it at function/class level, builds a call/import graph, and answers questions with `file:line` citations. **Graph-expanded retrieval** adds callers and callees of the top matches so cross-file questions get fuller answers. Every citation in an answer is **verified** against the chunks that were actually retrieved.
 
@@ -10,7 +10,7 @@ The frontend is plain HTML, CSS and JavaScript (no Streamlit or Gradio) served b
 
 ```bash
 pip install -r requirements.txt
-copy .env.example .env      # then put your key in .env (never commit it)
+copy .env.example .env      # then put your Groq key in .env (never commit it)
 uvicorn codesage.server:app --reload
 ```
 
@@ -31,16 +31,16 @@ ingest -> parser -> graph -> index -> retrieve -> answer (+ citation verificatio
 | `codesage/ingest.py` | Safe unzip: rejects `..`, absolute paths and symlinks; 50 MB / 2000 files / 1 MB-per-file limits; Python files only |
 | `codesage/parser.py` | `ast` chunking into functions, methods, classes and module code |
 | `codesage/graph.py` | networkx call/import graph (same file, then imports, then unique global name) |
-| `codesage/index.py` | Gemini embeddings cached as NumPy in `.cache/<id>/`, cosine search |
+| `codesage/index.py` | Local sentence-transformers embeddings cached as NumPy in `.cache/<id>/`, cosine search |
 | `codesage/retrieve.py` | Baseline top-k or graph-expanded retrieval with a reason per chunk |
-| `codesage/answer.py` | Prompt, Gemini call, citation parsing and verification |
+| `codesage/answer.py` | Prompt, Groq call, citation parsing and verification |
 | `codesage/server.py` | `/api/upload`, `/api/ask`, `/api/repos/{id}/graph`, `/api/repos/{id}/file` |
 
 ## Tests and evaluation
 
 ```bash
 python -m pytest            # no API key needed
-python eval/run_eval.py     # needs GEMINI_API_KEY; writes eval/results.csv
+python eval/run_eval.py     # needs GROQ_API_KEY (add --no-answer for retrieval-only, no key); writes eval/results.csv
 ```
 
 `eval/questions.json` holds 20 questions about CodeSage's own source, each with gold `file::function` chunks. The runner compares Baseline and Graph on retrieval hit rate, gold recall, citation precision and latency.
@@ -48,3 +48,4 @@ python eval/run_eval.py     # needs GEMINI_API_KEY; writes eval/results.csv
 ## Author
 
 Nikhil B
+

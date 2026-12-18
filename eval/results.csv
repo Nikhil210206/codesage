@@ -1,0 +1,41 @@
+mode,question,hit,recall,retrieved,citations,verified,latency_s
+baseline,How does CodeSage reject zip files that try to escape the extraction folder?,1,1.0,5,0,0,7.32
+baseline,How are symlinks inside an uploaded archive detected?,1,1.0,5,0,0,0.01
+baseline,How is the repository id computed for an uploaded zip?,1,1.0,5,0,0,0.01
+baseline,Which directories are skipped when extracting a repo?,0,0.0,5,0,0,0.01
+baseline,How does the parser turn a Python file into chunks?,0,0.0,5,0,0,0.01
+baseline,How does the parser find which functions a chunk calls?,0,0.0,5,0,0,0.01
+baseline,What happens to a file with a syntax error during indexing?,1,1.0,5,0,0,0.01
+baseline,How are very large chunks handled before embedding?,0,0.0,5,0,0,0.01
+baseline,How does the graph resolve a call name to a target chunk?,0,0.0,5,0,0,0.01
+baseline,How can I get the callers of a function from the graph?,1,1.0,5,0,0,0.01
+baseline,How is the graph exported for the browser visualisation?,1,1.0,5,0,0,0.01
+baseline,How are embeddings generated for the chunks?,1,1.0,5,0,0,0.01
+baseline,How does CodeSage avoid re-embedding the same repo twice?,1,1.0,5,0,0,0.01
+baseline,How is similarity between a question and the chunks computed?,1,1.0,5,0,0,0.01
+baseline,What text is embedded for each chunk?,1,1.0,5,0,0,0.01
+baseline,How does graph-expanded retrieval add callers and callees?,1,1.0,5,0,0,0.01
+baseline,What limits the number of chunks returned in graph mode?,1,0.5,5,0,0,0.01
+baseline,How is the prompt sent to the LLM built?,0,0.0,5,0,0,0.01
+baseline,How does CodeSage decide whether a citation is verified?,1,1.0,5,0,0,0.01
+baseline,What happens when the user uploads a zip through the API?,1,1.0,5,0,0,0.01
+graph,How does CodeSage reject zip files that try to escape the extraction folder?,1,1.0,8,0,0,0.01
+graph,How are symlinks inside an uploaded archive detected?,1,1.0,12,0,0,0.01
+graph,How is the repository id computed for an uploaded zip?,1,1.0,12,0,0,0.01
+graph,Which directories are skipped when extracting a repo?,0,0.0,10,0,0,0.01
+graph,How does the parser turn a Python file into chunks?,1,1.0,7,0,0,0.01
+graph,How does the parser find which functions a chunk calls?,0,0.0,7,0,0,0.01
+graph,What happens to a file with a syntax error during indexing?,1,1.0,11,0,0,0.01
+graph,How are very large chunks handled before embedding?,0,0.0,11,0,0,0.01
+graph,How does the graph resolve a call name to a target chunk?,0,0.0,8,0,0,0.01
+graph,How can I get the callers of a function from the graph?,1,1.0,9,0,0,0.01
+graph,How is the graph exported for the browser visualisation?,1,1.0,7,0,0,0.01
+graph,How are embeddings generated for the chunks?,1,1.0,10,0,0,0.01
+graph,How does CodeSage avoid re-embedding the same repo twice?,1,1.0,12,0,0,0.01
+graph,How is similarity between a question and the chunks computed?,1,1.0,12,0,0,0.01
+graph,What text is embedded for each chunk?,1,1.0,7,0,0,0.01
+graph,How does graph-expanded retrieval add callers and callees?,1,1.0,10,0,0,0.01
+graph,What limits the number of chunks returned in graph mode?,1,0.5,12,0,0,0.01
+graph,How is the prompt sent to the LLM built?,1,1.0,11,0,0,0.01
+graph,How does CodeSage decide whether a citation is verified?,1,1.0,8,0,0,0.01
+graph,What happens when the user uploads a zip through the API?,1,1.0,10,0,0,0.01

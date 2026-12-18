@@ -1,4 +1,4 @@
-"""Prompt building, Gemini call, citation extraction and verification."""
+"""Prompt building, Groq call, citation extraction and verification."""
 from __future__ import annotations
 
 import re
@@ -15,9 +15,11 @@ GenerateFn = Callable[[str], str]
 
 def build_prompt(question: str, retrieved: list[Retrieved]) -> str:
     blocks = []
+    per_chunk = max(800, min(config.MAX_CHUNK_CHARS, config.MAX_PROMPT_CHARS // max(1, len(retrieved))))
     for r in retrieved:
         c = r.chunk
-        blocks.append(f"### [{c.file}:{c.start}-{c.end}] {c.name} ({c.kind})\n```python\n{c.code}\n```")
+        code = c.code if len(c.code) <= per_chunk else c.code[:per_chunk] + "\n# ...truncated"
+        blocks.append(f"### [{c.file}:{c.start}-{c.end}] {c.name} ({c.kind})\n```python\n{code}\n```")
     context = "\n\n".join(blocks)
     return (
         "You are CodeSage, an assistant that answers questions about a Python codebase.\n"
@@ -28,15 +30,19 @@ def build_prompt(question: str, retrieved: list[Retrieved]) -> str:
     )
 
 
-def gemini_generate(prompt: str) -> str:
+def groq_generate(prompt: str) -> str:
     key = config.api_key()
     if not key:
-        raise MissingApiKey("GEMINI_API_KEY is not set. Add it to .env and restart the server.")
-    from google import genai
+        raise MissingApiKey("GROQ_API_KEY is not set. Add it to .env and restart the server.")
+    from groq import Groq
 
-    client = genai.Client(api_key=key)
-    res = client.models.generate_content(model=config.ANSWER_MODEL, contents=prompt)
-    return res.text or ""
+    client = Groq(api_key=key)
+    res = client.chat.completions.create(
+        model=config.ANSWER_MODEL,
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.1,
+    )
+    return res.choices[0].message.content or ""
 
 
 def parse_citations(text: str) -> list[dict]:
@@ -64,7 +70,7 @@ def verify_citations(citations: list[dict], retrieved: list[Retrieved]) -> list[
 
 
 def answer_question(question: str, retrieved: list[Retrieved],
-                    generate: GenerateFn = gemini_generate) -> dict:
+                    generate: GenerateFn = groq_generate) -> dict:
     text = generate(build_prompt(question, retrieved))
     cites = verify_citations(parse_citations(text), retrieved)
     return {"answer": text, "citations": cites}

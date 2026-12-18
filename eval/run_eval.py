@@ -7,7 +7,7 @@ Metrics per mode:
   latency            - seconds per question (retrieval + answer)
 
 Usage:  python eval/run_eval.py [--no-answer]
---no-answer skips the Gemini answer call (retrieval metrics only, embeddings still need the key).
+--no-answer skips the Groq answer call: retrieval metrics only, no API key needed (embeddings are local).
 """
 from __future__ import annotations
 
@@ -46,8 +46,8 @@ def main() -> None:
     ap.add_argument("--no-answer", action="store_true")
     args = ap.parse_args()
 
-    if not config.api_key():
-        sys.exit("GEMINI_API_KEY is not set. Add it to .env first.")
+    if not args.no_answer and not config.api_key():
+        sys.exit("GROQ_API_KEY is not set. Add it to .env, or run with --no-answer for retrieval-only metrics.")
 
     questions = json.loads((ROOT / "eval" / "questions.json").read_text(encoding="utf-8"))
     res = safe_extract(zip_own_source())
