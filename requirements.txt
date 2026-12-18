@@ -1,6 +1,9 @@
-streamlit
+﻿fastapi
+uvicorn[standard]
+python-multipart
 google-genai
 networkx
 numpy
-chromadb
-pyvis
+python-dotenv
+pytest
+httpx

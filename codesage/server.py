@@ -1,0 +1,126 @@
+"""FastAPI backend: JSON API + static HTML/CSS/JS frontend."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import config
+from .answer import answer_question
+from .graph import build_graph, to_json
+from .index import Index, MissingApiKey, build_or_load
+from .ingest import IngestError, safe_extract
+from .parser import Chunk, parse_repo
+from .retrieve import retrieve
+
+app = FastAPI(title="CodeSage")
+HEX_ID = re.compile(r"^[0-9a-f]{16}$")
+
+
+@dataclass
+class Repo:
+    repo_id: str
+    root: Path
+    files: list[str]
+    chunks: list[Chunk]
+    graph: object
+    skipped: list[str] = field(default_factory=list)
+    index: Index | None = None
+
+    def stats(self) -> dict:
+        return {"repo_id": self.repo_id, "files": len(self.files), "chunks": len(self.chunks),
+                "edges": self.graph.number_of_edges(), "skipped": self.skipped}
+
+
+_repos: dict[str, Repo] = {}
+
+
+def _load(repo_id: str) -> Repo:
+    if repo_id in _repos:
+        return _repos[repo_id]
+    if not HEX_ID.match(repo_id):
+        raise HTTPException(400, "invalid repo id")
+    root = config.CACHE_DIR / repo_id
+    src = root / "src"
+    if not src.is_dir():
+        raise HTTPException(404, "unknown repo, upload it again")
+    files = sorted(str(p.relative_to(src)).replace("\\", "/") for p in src.rglob("*.py"))
+    chunks, skipped = parse_repo(src, files)
+    repo = Repo(repo_id, root, files, chunks, build_graph(chunks), skipped)
+    _repos[repo_id] = repo
+    return repo
+
+
+@app.post("/api/upload")
+async def upload(file: UploadFile = File(...)):
+    data = await file.read(config.MAX_ZIP_BYTES + 1)
+    try:
+        res = safe_extract(data)
+    except IngestError as e:
+        raise HTTPException(400, str(e))
+    _repos.pop(res.repo_id, None)
+    repo = _load(res.repo_id)
+    repo.skipped = res.skipped + repo.skipped
+    return repo.stats()
+
+
+class AskBody(BaseModel):
+    repo_id: str
+    question: str
+    mode: str = "graph"
+
+
+@app.post("/api/ask")
+def ask(body: AskBody):
+    if not body.question.strip():
+        raise HTTPException(400, "question is empty")
+    if body.mode not in ("baseline", "graph"):
+        raise HTTPException(400, "mode must be 'baseline' or 'graph'")
+    repo = _load(body.repo_id)
+    try:
+        if repo.index is None:
+            repo.index = build_or_load(repo.root, repo.chunks)
+        retrieved = retrieve(repo.index, repo.graph, body.question, body.mode)
+        result = answer_question(body.question, retrieved)
+    except MissingApiKey as e:
+        raise HTTPException(503, str(e))
+    except Exception as e:  # surface API failures to the UI instead of a bare 500
+        raise HTTPException(502, f"model call failed: {e}")
+    result["retrieved"] = [r.to_dict() for r in retrieved]
+    result["mode"] = body.mode
+    return result
+
+
+@app.get("/api/repos/{repo_id}/graph")
+def graph(repo_id: str):
+    return to_json(_load(repo_id).graph)
+
+
+@app.get("/api/repos/{repo_id}/file")
+def file_snippet(repo_id: str, path: str, start: int = 1, end: int = 0):
+    repo = _load(repo_id)
+    if path not in repo.files:
+        raise HTTPException(404, "file not in repo")
+    lines = (repo.root / "src" / path).read_text(encoding="utf-8", errors="replace").splitlines()
+    start = max(1, start)
+    end = min(len(lines), end if end >= start else start + 40)
+    return {"path": path, "start": start, "end": end,
+            "lines": [{"n": i, "text": lines[i - 1]} for i in range(start, end + 1)]}
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "api_key": bool(config.api_key())}
+
+
+@app.get("/")
+def home():
+    return FileResponse(config.WEB_DIR / "index.html")
+
+
+app.mount("/", StaticFiles(directory=config.WEB_DIR), name="web")
