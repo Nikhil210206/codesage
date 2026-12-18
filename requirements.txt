@@ -1,0 +1,6 @@
+streamlit
+google-genai
+networkx
+numpy
+chromadb
+pyvis
