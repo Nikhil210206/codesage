@@ -31,10 +31,15 @@
   <main>
     <section class="page" id="top">
       <h1 id="headline">Ask your codebase. <em>Every answer cites its lines.</em></h1>
-      <p class="lead reveal">Upload a Python repo as a .zip, then ask a question in plain English. Each citation is checked against the code that was retrieved.</p>
+      <p class="lead reveal">Paste a GitHub link or upload a Python repo as a .zip, then ask a question in plain English. Each citation is checked against the code that was retrieved.</p>
 
       <div class="card reveal" id="controls">
-        <span class="lbl" id="lblRepo">Repository</span>
+        <label class="lbl" id="lblRepo" for="repoUrl">Repository</label>
+        <div class="urlrow">
+          <input id="repoUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://github.com/owner/repo">
+          <button id="importBtn" type="button" class="btn secondary">Import</button>
+        </div>
+        <p class="or"><span>or upload a zip</span></p>
         <label id="drop" class="drop" tabindex="0">
           <input type="file" id="zip" accept=".zip" hidden>
           <strong>Drop a .zip here</strong>
@@ -68,7 +73,7 @@
       <div class="card">
         <div id="answerStatus" class="status" role="status"></div>
         <div id="answer" class="answer empty">
-          <p>Upload a repo, then ask a question. The answer appears here with line-level citations like</p>
+          <p>Import a repo, then ask a question. The answer appears here with line-level citations like</p>
           <p><code class="inline">[codesage/answer.py:88-90]</code></p>
         </div>
         <div id="sourcesBox" hidden>
@@ -83,7 +88,7 @@
     <section class="page" id="graphFrame" aria-label="Call graph">
       <div class="head">
         <h2>Call graph</h2>
-        <span class="meta" id="graphMeta">Upload a repo to see it</span>
+        <span class="meta" id="graphMeta">Import a repo to see it</span>
       </div>
       <div class="card flush">
         <div id="graphBox" class="graphbox" role="img" aria-label="Call and import graph of the uploaded repository"></div>
@@ -93,8 +98,36 @@
   </main>
 
   <footer class="foot">
-    <span>Built by Nikhil B</span>
-    <a href="https://github.com/Nikhil210206/codesage" target="_blank" rel="noopener">GitHub &nearr;</a>
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <a class="brand" href="#top">CodeSage</a>
+        <p>Ask questions about a Python codebase. Every answer cites the file and lines it came from, and each citation is checked.</p>
+      </div>
+      <nav class="foot-col" aria-label="Page">
+        <span>Page</span>
+        <a href="#top">Ask</a>
+        <a href="#answerFrame">Answer</a>
+        <a href="#graphFrame">Call graph</a>
+      </nav>
+      <div class="foot-col">
+        <span>How it works</span>
+        <b>1. Import a repo</b>
+        <b>2. Parse and build the call graph</b>
+        <b>3. Retrieve the closest code</b>
+        <b>4. Answer with checked citations</b>
+      </div>
+      <div class="foot-col">
+        <span>Built with</span>
+        <b>FastAPI</b>
+        <b>Groq</b>
+        <b>Sentence Transformers</b>
+        <b>NetworkX</b>
+      </div>
+    </div>
+    <div class="foot-row">
+      <span>Built by Nikhil B. A mini project for an LLM course.</span>
+      <a href="https://github.com/Nikhil210206/codesage" target="_blank" rel="noopener">View on GitHub &nearr;</a>
+    </div>
   </footer>
 
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>

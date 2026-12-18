@@ -2,7 +2,7 @@
 
 Codebase understanding assistant with dependency-graph-aware RAG for Python repositories, with answers from the Groq API and embeddings that run locally.
 
-Upload a ZIP of a Python project. CodeSage indexes it at function/class level, builds a call/import graph, and answers questions with `file:line` citations. **Graph-expanded retrieval** adds callers and callees of the top matches so cross-file questions get fuller answers. Every citation in an answer is **verified** against the chunks that were actually retrieved.
+Paste a public GitHub link, or upload a ZIP of a Python project. CodeSage indexes it at function/class level, builds a call/import graph, and answers questions with `file:line` citations. **Graph-expanded retrieval** adds callers and callees of the top matches so cross-file questions get fuller answers. Every citation in an answer is **verified** against the chunks that were actually retrieved.
 
 The frontend is plain HTML, CSS and JavaScript (no Streamlit or Gradio) served by a small FastAPI backend.
 
@@ -14,7 +14,7 @@ copy .env.example .env      # then put your Groq key in .env (never commit it)
 uvicorn codesage.server:app --reload
 ```
 
-Open http://localhost:8000, drop a `.zip` of a Python repo, and ask a question. Toggle **Baseline** (top-5 chunks) vs **Graph** (top-5 plus 1-hop callers/callees, capped at 12).
+Open http://localhost:8000, paste a public GitHub link (or drop a `.zip`) of a Python repo, and ask a question. Toggle **Baseline** (top-5 chunks) vs **Graph** (top-5 plus 1-hop callers/callees, capped at 12).
 
 ## Architecture
 
@@ -34,7 +34,8 @@ ingest -> parser -> graph -> index -> retrieve -> answer (+ citation verificatio
 | `codesage/index.py` | Local sentence-transformers embeddings cached as NumPy in `.cache/<id>/`, cosine search |
 | `codesage/retrieve.py` | Baseline top-k or graph-expanded retrieval with a reason per chunk |
 | `codesage/answer.py` | Prompt, Groq call, citation parsing and verification |
-| `codesage/server.py` | `/api/upload`, `/api/ask`, `/api/repos/{id}/graph`, `/api/repos/{id}/file` |
+| `codesage/github.py` | Turns a github.com link into a zip from codeload.github.com (public repos only, 50 MB cap, no other hosts) |
+| `codesage/server.py` | `/api/upload`, `/api/import`, `/api/ask`, `/api/repos/{id}/graph`, `/api/repos/{id}/file` |
 
 ## Tests and evaluation
 

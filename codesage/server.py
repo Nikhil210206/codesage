@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from . import config
 from .answer import ModelError, answer_question
+from .github import GithubError, fetch_repo_zip, parse_github_url
 from .graph import build_graph, to_json
 from .index import Index, MissingApiKey, build_or_load
 from .ingest import IngestError, safe_extract
@@ -59,9 +60,7 @@ def _load(repo_id: str) -> Repo:
     return repo
 
 
-@app.post("/api/upload")
-async def upload(file: UploadFile = File(...)):
-    data = await file.read(config.MAX_ZIP_BYTES + 1)
+def _ingest(data: bytes) -> dict:
     try:
         res = safe_extract(data)
     except IngestError as e:
@@ -74,6 +73,28 @@ async def upload(file: UploadFile = File(...)):
         why = "; ".join(repo.skipped[:3]) or "the files are empty"
         raise HTTPException(400, f"Nothing to index: no functions, classes or code found ({why}).")
     return repo.stats()
+
+
+@app.post("/api/upload")
+async def upload(file: UploadFile = File(...)):
+    return _ingest(await file.read(config.MAX_ZIP_BYTES + 1))
+
+
+class ImportBody(BaseModel):
+    url: str
+
+
+@app.post("/api/import")
+def import_github(body: ImportBody):
+    """Download a public GitHub repo by link and index it like an uploaded zip."""
+    try:
+        owner, repo, ref = parse_github_url(body.url)
+        data = fetch_repo_zip(owner, repo, ref)
+    except GithubError as e:
+        raise HTTPException(e.status, str(e))
+    stats = _ingest(data)
+    stats["source"] = f"{owner}/{repo}" + (f"@{ref}" if ref else "")
+    return stats
 
 
 class AskBody(BaseModel):

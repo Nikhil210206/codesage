@@ -154,3 +154,32 @@ class _StubIdx:
 
     def search(self, q, k):
         return [(c, 1.0 - i * 0.1) for i, c in enumerate(self.chunks[:k])]
+
+
+# ---- GitHub link import ----
+import pytest as _pytest
+from codesage.github import GithubError, parse_github_url
+
+
+@_pytest.mark.parametrize("text,expected", [
+    ("https://github.com/Nikhil210206/codesage", ("Nikhil210206", "codesage", None)),
+    ("github.com/a/b.git", ("a", "b", None)),
+    ("a/b", ("a", "b", None)),
+    ("https://github.com/a/b/tree/dev/src", ("a", "b", "dev")),
+])
+def test_parse_github_url_accepts(text, expected):
+    assert parse_github_url(text) == expected
+
+
+@_pytest.mark.parametrize("text", ["", "http://evil.com/a/b", "https://github.com.evil.com/a/b",
+                                   "https://github.com/a", "http://169.254.169.254/latest", "file:///etc/passwd"])
+def test_parse_github_url_rejects(text):
+    with _pytest.raises(GithubError):
+        parse_github_url(text)
+
+
+def test_import_endpoint_rejects_non_github(tmp_path):
+    from fastapi.testclient import TestClient
+    from codesage.server import app
+    r = TestClient(app).post("/api/import", json={"url": "http://169.254.169.254/latest"})
+    assert r.status_code == 400 and "github.com" in r.json()["detail"]

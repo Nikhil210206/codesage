@@ -2,7 +2,7 @@
 const $ = (id) => document.getElementById(id);
 const state = { repoId: null, mode: "graph", used: new Set(), network: null, nodes: null, cites: [], graphFor: null };
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const EMPTY_ANSWER = '<p>Upload a repo, then ask a question. The answer appears here with line-level citations like</p>' +
+const EMPTY_ANSWER = '<p>Import a repo, then ask a question. The answer appears here with line-level citations like</p>' +
   '<p><code class="inline">[codesage/answer.py:88-90]</code></p>';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -137,21 +137,20 @@ function resetResults() {
   $("cites").innerHTML = ""; $("sourcesBox").hidden = true; $("snippet").hidden = true; $("ctxBox").hidden = true;
   $("verdict").textContent = ""; $("verdict").className = "verdict"; $("winMeta").textContent = "No question yet";
   setStatus($("answerStatus"), "");
-  setGraphMsg("Upload a repo to see how its functions call each other.");
-  $("graphMeta").textContent = "Upload a repo to see it";
+  setGraphMsg("Import a repo to see how its functions call each other.");
+  $("graphMeta").textContent = "Import a repo to see it";
 }
 
-async function upload(file) {
+async function indexRepo(busyMsg, call, label) {
   const st = $("uploadStatus");
-  $("stats").hidden = true; $("skippedBox").hidden = true;
-  resetResults();
-  if (!file.name.toLowerCase().endsWith(".zip")) return setStatus(st, "Choose a .zip file.", "err");
-  setStatus(st, `Uploading ${file.name}`, "busy");
-  const fd = new FormData(); fd.append("file", file);
+  setStatus(st, busyMsg, "busy");
+  $("importBtn").disabled = true;
   try {
-    const r = await api("/api/upload", { method: "POST", body: fd });
+    const r = await call();
+    $("stats").hidden = true; $("skippedBox").hidden = true;
+    resetResults(); // only once the new repo is in, so a failed import keeps the current one
     state.repoId = r.repo_id;
-    setStatus(st, `${file.name} is indexed.`);
+    setStatus(st, `${r.source || label} is indexed.`);
     $("stats").innerHTML = [["Files", r.files], ["Chunks", r.chunks], ["Links", r.edges], ["Skipped", r.skipped.length]]
       .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
     $("stats").hidden = false;
@@ -160,7 +159,23 @@ async function upload(file) {
     lift("#stats div");
     loadGraph();
   } catch (e) { setStatus(st, e.message, "err"); }
+  finally { $("importBtn").disabled = false; }
 }
+
+function upload(file) {
+  if (!file.name.toLowerCase().endsWith(".zip")) { return setStatus($("uploadStatus"), "Choose a .zip file, or paste a GitHub link above.", "err"); }
+  const fd = new FormData(); fd.append("file", file);
+  return indexRepo(`Uploading ${file.name}`, () => api("/api/upload", { method: "POST", body: fd }), file.name);
+}
+
+function importUrl(url) {
+  url = url.trim();
+  if (!url) return setStatus($("uploadStatus"), "Paste a GitHub link first.", "err");
+  return indexRepo("Fetching the repository from GitHub", () => api("/api/import", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) }), url);
+}
+$("importBtn").addEventListener("click", () => importUrl($("repoUrl").value));
+$("repoUrl").addEventListener("keydown", (e) => { if (e.key === "Enter") importUrl($("repoUrl").value); });
 
 /* ---------- mode toggle ---------- */
 const seg = $("seg");
@@ -214,7 +229,7 @@ function renderAnswer(text, cites) {
 async function ask() {
   const q = $("question").value.trim();
   const st = $("answerStatus");
-  if (!state.repoId) return setStatus(st, "Upload a repo first.", "err");
+  if (!state.repoId) return setStatus(st, "Import a repo first.", "err");
   if (!q) return setStatus(st, "Type a question first.", "err");
   $("askBtn").disabled = true;
   setStatus(st, "Retrieving and asking Groq. The first question embeds the repo locally, which can take a moment.", "busy");
