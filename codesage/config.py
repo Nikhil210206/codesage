@@ -13,7 +13,7 @@ CACHE_DIR = ROOT / ".cache"
 WEB_DIR = ROOT / "web"
 
 # Answers come from Groq (needs GROQ_API_KEY); embeddings run locally (no key).
-ANSWER_MODEL = os.environ.get("CODESAGE_ANSWER_MODEL", "llama-3.3-70b-versatile")
+ANSWER_MODEL = os.environ.get("CODESAGE_ANSWER_MODEL", "openai/gpt-oss-120b")
 EMBED_MODEL = os.environ.get("CODESAGE_EMBED_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
 EMBED_BATCH = 32
 

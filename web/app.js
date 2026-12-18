@@ -38,6 +38,11 @@ async function upload(file) {
   if (!file.name.toLowerCase().endsWith(".zip")) return setStatus(st, "Please choose a .zip file.", "err");
   setStatus(st, `Uploading ${file.name}…`, "busy");
   $("stats").hidden = true; $("skippedBox").hidden = true;
+  state.repoId = null; state.used = new Set(); state.graphLoadedFor = null; state.nodes = null;
+  $("question").disabled = true; $("askBtn").disabled = true;
+  $("answer").className = "answer empty"; $("answer").textContent = "Upload a repo and ask a question.";
+  $("cites").innerHTML = ""; $("snippet").hidden = true; $("ctxBox").hidden = true; setStatus($("answerStatus"), "");
+  $("graphBox").textContent = "";
   const fd = new FormData(); fd.append("file", file);
   try {
     const r = await api("/api/upload", { method: "POST", body: fd });
@@ -65,10 +70,19 @@ document.querySelectorAll(".toggle button").forEach((b) => b.addEventListener("c
 $("askBtn").addEventListener("click", ask);
 $("question").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) ask(); });
 
+function inline(html) {
+  // html is already escaped; add inline code and bold safely
+  return html.replace(/`([^`\n]+)`/g, '<code class="inline">$1</code>')
+             .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+             .replace(/(^|[\s(])\*([^*\s][^*\n]*?)\*(?=[\s).,;:]|$)/gm, "$1<em>$2</em>")
+             .replace(/^#{1,4}\s+(.+)$/gm, "<strong>$1</strong>")
+             .replace(/^(\s*)[-*]\s+/gm, "$1\u2022 ");
+}
+
 function renderAnswer(text) {
-  // escape first, then re-introduce code fences / inline code safely
-  const parts = esc(text).split(/```(?:\w+)?\n?/);
-  return parts.map((p, i) => (i % 2 ? `<pre><code>${p}</code></pre>` : p.replace(/`([^`\n]+)`/g, '<code class="inline">$1</code>'))).join("");
+  // escape first, then re-introduce code fences / inline formatting safely
+  const parts = esc(text).split(/```[\w+-]*\n?/);
+  return parts.map((p, i) => (i % 2 ? `<pre><code>${p.replace(/\n+$/, "")}</code></pre>` : inline(p.replace(/^\n+|\n+$/g, "")))).join("");
 }
 
 async function ask() {

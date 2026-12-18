@@ -128,6 +128,13 @@ def parse_source(rel_path: str, source: str) -> list[Chunk]:
                 code=_clip(code), docstring=ast.get_docstring(tree) or "",
                 calls=[c for n in top for c in _calls_in(n)], imports=imports,
             ))
+    # Python lets a name be defined twice (property setters, redefinitions). Keep ids unique.
+    seen: dict[str, int] = {}
+    for c in chunks:
+        n = seen.get(c.id, 0) + 1
+        seen[c.id] = n
+        if n > 1:
+            c.id = f"{c.id}#{n}"
     return chunks
 
 
@@ -141,7 +148,10 @@ def parse_repo(src_dir: str | Path, files: list[str]) -> tuple[list[Chunk], list
             text = (src / rel).read_text(encoding="utf-8", errors="replace")
             chunks.extend(parse_source(rel, text))
         except SyntaxError as e:
-            skipped.append(f"{rel} (syntax error line {e.lineno})")
-        except (OSError, ValueError) as e:
-            skipped.append(f"{rel} ({e.__class__.__name__})")
+            where = f" line {e.lineno}" if e.lineno else ""
+            skipped.append(f"{rel} (syntax error{where})")
+        except RecursionError:
+            skipped.append(f"{rel} (too deeply nested to parse)")
+        except (OSError, ValueError, MemoryError) as e:
+            skipped.append(f"{rel} (unreadable: {e.__class__.__name__})")
     return chunks, skipped

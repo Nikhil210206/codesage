@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from codesage import config  # noqa: E402
-from codesage.answer import answer_question  # noqa: E402
+from codesage.answer import ModelError, answer_question  # noqa: E402
 from codesage.graph import build_graph  # noqa: E402
 from codesage.index import build_or_load  # noqa: E402
 from codesage.ingest import safe_extract  # noqa: E402
@@ -63,16 +63,25 @@ def main() -> None:
             retrieved = retrieve(index, graph, item["q"], mode)
             got = {r.chunk.id for r in retrieved}
             gold = set(item["gold"])
-            cites = []
+            cites, err = [], ""
             if not args.no_answer:
-                cites = answer_question(item["q"], retrieved)["citations"]
+                for attempt in range(3):  # ride out Groq rate limits instead of crashing the run
+                    try:
+                        cites = answer_question(item["q"], retrieved)["citations"]
+                        err = ""
+                        break
+                    except ModelError as e:
+                        err = str(e)
+                        if e.status != 429:
+                            break
+                        time.sleep(20 * (attempt + 1))
             dt = time.perf_counter() - t0
             rows.append({
                 "mode": mode, "question": item["q"],
                 "hit": int(bool(got & gold)), "recall": round(len(got & gold) / len(gold), 3),
                 "retrieved": len(got),
                 "citations": len(cites), "verified": sum(c["verified"] for c in cites),
-                "latency_s": round(dt, 2),
+                "latency_s": round(dt, 2), "error": err,
             })
             print(f"[{mode:8}] hit={rows[-1]['hit']} recall={rows[-1]['recall']:.2f}  {item['q'][:60]}")
 
@@ -82,6 +91,9 @@ def main() -> None:
         w.writeheader()
         w.writerows(rows)
 
+    failed = [x for x in rows if x["error"]]
+    if failed:
+        print(f"\n{len(failed)} answer call(s) failed, e.g.: {failed[0]['error']}")
     print("\n| mode | hit rate | gold recall | avg chunks | citation precision | avg latency (s) |")
     print("|---|---|---|---|---|---|")
     for mode in ("baseline", "graph"):

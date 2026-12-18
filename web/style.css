@@ -62,7 +62,7 @@ textarea:disabled { opacity: .5; }
 
 .answer { white-space: pre-wrap; word-wrap: break-word; }
 .answer.empty { color: var(--muted); }
-.answer pre { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; white-space: pre; }
+.answer pre { margin: 10px 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; white-space: pre; }
 .answer code.inline { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }

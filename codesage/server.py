@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import config
-from .answer import answer_question
+from .answer import ModelError, answer_question
 from .graph import build_graph, to_json
 from .index import Index, MissingApiKey, build_or_load
 from .ingest import IngestError, safe_extract
@@ -38,6 +39,8 @@ class Repo:
 
 
 _repos: dict[str, Repo] = {}
+_index_lock = threading.Lock()
+MAX_QUESTION_CHARS = 2000
 
 
 def _load(repo_id: str) -> Repo:
@@ -66,6 +69,10 @@ async def upload(file: UploadFile = File(...)):
     _repos.pop(res.repo_id, None)
     repo = _load(res.repo_id)
     repo.skipped = res.skipped + repo.skipped
+    if not repo.chunks:
+        _repos.pop(res.repo_id, None)
+        why = "; ".join(repo.skipped[:3]) or "the files are empty"
+        raise HTTPException(400, f"Nothing to index: no functions, classes or code found ({why}).")
     return repo.stats()
 
 
@@ -79,20 +86,27 @@ class AskBody(BaseModel):
 def ask(body: AskBody):
     if not body.question.strip():
         raise HTTPException(400, "question is empty")
+    if len(body.question) > MAX_QUESTION_CHARS:
+        raise HTTPException(400, f"question is too long (max {MAX_QUESTION_CHARS} characters)")
     if body.mode not in ("baseline", "graph"):
         raise HTTPException(400, "mode must be 'baseline' or 'graph'")
     repo = _load(body.repo_id)
+    if not repo.chunks:
+        raise HTTPException(400, "this repo has nothing indexed, upload a different zip")
     if not config.api_key():  # fail fast, before the slow first-time embedding
         raise HTTPException(503, "GROQ_API_KEY is not set. Add it to .env and restart the server.")
     try:
-        if repo.index is None:
-            repo.index = build_or_load(repo.root, repo.chunks)
+        with _index_lock:  # concurrent first questions must not embed the repo twice
+            if repo.index is None:
+                repo.index = build_or_load(repo.root, repo.chunks)
         retrieved = retrieve(repo.index, repo.graph, body.question, body.mode)
         result = answer_question(body.question, retrieved)
     except MissingApiKey as e:
         raise HTTPException(503, str(e))
+    except ModelError as e:
+        raise HTTPException(e.status, str(e))
     except Exception as e:  # surface API failures to the UI instead of a bare 500
-        raise HTTPException(502, f"model call failed: {e}")
+        raise HTTPException(500, f"unexpected error: {e.__class__.__name__}: {e}")
     result["retrieved"] = [r.to_dict() for r in retrieved]
     result["mode"] = body.mode
     return result
