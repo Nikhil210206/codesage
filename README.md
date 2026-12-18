@@ -2,25 +2,48 @@
 
 Codebase understanding assistant with dependency-graph-aware RAG for Python repositories, powered by the Gemini API.
 
-Upload a ZIP of a Python project; CodeSage indexes it at function/class level, builds a call/import graph, and answers questions with `file:line` citations. Graph-expanded retrieval adds callers and callees of the top matches so cross-file questions get fuller answers.
+Upload a ZIP of a Python project. CodeSage indexes it at function/class level, builds a call/import graph, and answers questions with `file:line` citations. **Graph-expanded retrieval** adds callers and callees of the top matches so cross-file questions get fuller answers. Every citation in an answer is **verified** against the chunks that were actually retrieved.
 
-## Setup
+The frontend is plain HTML, CSS and JavaScript (no Streamlit or Gradio) served by a small FastAPI backend.
+
+## Run
 
 ```bash
 pip install -r requirements.txt
-export GEMINI_API_KEY=your_key   # never commit this
-streamlit run codesage/app.py
+copy .env.example .env      # then put your key in .env (never commit it)
+uvicorn codesage.server:app --reload
 ```
 
-## Layout
+Open http://localhost:8000, drop a `.zip` of a Python repo, and ask a question. Toggle **Baseline** (top-5 chunks) vs **Graph** (top-5 plus 1-hop callers/callees, capped at 12).
 
-- `codesage/ingest.py` – safe unzip + file filter
-- `codesage/parser.py` – AST chunking + fallback
-- `codesage/graph.py` – call/import graph
-- `codesage/index.py` – embeddings + cache
-- `codesage/retrieve.py` – top-k + graph expansion
-- `codesage/answer.py` – prompt, Gemini call, citation check
-- `eval/` – evaluation questions and runner
+## Architecture
+
+```
+browser (web/index.html, style.css, app.js)
+   |  fetch JSON
+FastAPI (codesage/server.py)  -- also serves /web
+   |
+ingest -> parser -> graph -> index -> retrieve -> answer (+ citation verification)
+```
+
+| Module | Role |
+|---|---|
+| `codesage/ingest.py` | Safe unzip: rejects `..`, absolute paths and symlinks; 50 MB / 2000 files / 1 MB-per-file limits; Python files only |
+| `codesage/parser.py` | `ast` chunking into functions, methods, classes and module code |
+| `codesage/graph.py` | networkx call/import graph (same file, then imports, then unique global name) |
+| `codesage/index.py` | Gemini embeddings cached as NumPy in `.cache/<id>/`, cosine search |
+| `codesage/retrieve.py` | Baseline top-k or graph-expanded retrieval with a reason per chunk |
+| `codesage/answer.py` | Prompt, Gemini call, citation parsing and verification |
+| `codesage/server.py` | `/api/upload`, `/api/ask`, `/api/repos/{id}/graph`, `/api/repos/{id}/file` |
+
+## Tests and evaluation
+
+```bash
+python -m pytest            # no API key needed
+python eval/run_eval.py     # needs GEMINI_API_KEY; writes eval/results.csv
+```
+
+`eval/questions.json` holds 20 questions about CodeSage's own source, each with gold `file::function` chunks. The runner compares Baseline and Graph on retrieval hit rate, gold recall, citation precision and latency.
 
 ## Author
 

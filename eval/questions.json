@@ -1,1 +1,22 @@
-[]
+[
+  {"q": "How does CodeSage reject zip files that try to escape the extraction folder?", "gold": ["codesage/ingest.py::_check_name", "codesage/ingest.py::safe_extract"]},
+  {"q": "How are symlinks inside an uploaded archive detected?", "gold": ["codesage/ingest.py::_is_symlink"]},
+  {"q": "How is the repository id computed for an uploaded zip?", "gold": ["codesage/ingest.py::repo_id_for"]},
+  {"q": "Which directories are skipped when extracting a repo?", "gold": ["codesage/config.py::<module>", "codesage/ingest.py::safe_extract"]},
+  {"q": "How does the parser turn a Python file into chunks?", "gold": ["codesage/parser.py::parse_source"]},
+  {"q": "How does the parser find which functions a chunk calls?", "gold": ["codesage/parser.py::_calls_in", "codesage/parser.py::_call_name"]},
+  {"q": "What happens to a file with a syntax error during indexing?", "gold": ["codesage/parser.py::parse_repo"]},
+  {"q": "How are very large chunks handled before embedding?", "gold": ["codesage/parser.py::_clip"]},
+  {"q": "How does the graph resolve a call name to a target chunk?", "gold": ["codesage/graph.py::build_graph"]},
+  {"q": "How can I get the callers of a function from the graph?", "gold": ["codesage/graph.py::callers"]},
+  {"q": "How is the graph exported for the browser visualisation?", "gold": ["codesage/graph.py::to_json"]},
+  {"q": "How are embeddings generated with Gemini?", "gold": ["codesage/index.py::gemini_embed"]},
+  {"q": "How does CodeSage avoid re-embedding the same repo twice?", "gold": ["codesage/index.py::build_or_load"]},
+  {"q": "How is similarity between a question and the chunks computed?", "gold": ["codesage/index.py::Index.search"]},
+  {"q": "What text is embedded for each chunk?", "gold": ["codesage/index.py::chunk_text"]},
+  {"q": "How does graph-expanded retrieval add callers and callees?", "gold": ["codesage/retrieve.py::retrieve"]},
+  {"q": "What limits the number of chunks returned in graph mode?", "gold": ["codesage/retrieve.py::retrieve", "codesage/config.py::<module>"]},
+  {"q": "How is the prompt sent to Gemini built?", "gold": ["codesage/answer.py::build_prompt"]},
+  {"q": "How does CodeSage decide whether a citation is verified?", "gold": ["codesage/answer.py::verify_citations"]},
+  {"q": "What happens when the user uploads a zip through the API?", "gold": ["codesage/server.py::upload", "codesage/ingest.py::safe_extract"]}
+]
