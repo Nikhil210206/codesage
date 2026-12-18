@@ -1,6 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const state = { repoId: null, repoName: "", mode: "graph", busy: false, history: [], current: null, last: null, graphData: null, network: null, mapFor: null, view: "ask" };
+const state = { repoId: null, repoName: "", mode: "graph", busy: false, history: [], current: null, view: "ask" };
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -60,7 +60,7 @@ if (window.gsap) {
   } catch (_) { /* the page works without motion */ }
 }
 
-/* ---------- tabs: Ask / Map (and Repo on small screens) ---------- */
+/* ---------- tabs: Repo / Ask, shown on small screens only ---------- */
 const tabs = $("tabs"), tabInd = tabs.querySelector(".ind"), tabBtns = [...tabs.querySelectorAll("button")];
 
 function placeTab() {
@@ -74,16 +74,10 @@ function setView(v) {
   state.view = v;
   $("app").dataset.view = v;
   tabBtns.forEach((b) => { const on = b.dataset.view === v; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
-  $("askView").hidden = v === "map";
-  $("mapView").hidden = v !== "map";
   placeTab();
-  if (v === "map") renderMap();
 }
 tabBtns.forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
-window.addEventListener("resize", () => {
-  placeTab();
-  if (window.innerWidth > 860 && state.view === "repo") setView("ask"); // the repo panel is always visible on wide screens
-});
+window.addEventListener("resize", placeTab);
 if (document.fonts) document.fonts.ready.then(placeTab);
 setView("ask");
 
@@ -103,13 +97,12 @@ drop.addEventListener("drop", (e) => { if (e.dataTransfer.files[0]) upload(e.dat
 zip.addEventListener("change", () => { if (zip.files[0]) upload(zip.files[0]); zip.value = ""; });
 
 function newRepo(r, name) {
-  state.repoId = r.repo_id; state.repoName = name; state.last = null; state.graphData = null; state.mapFor = null;
+  state.repoId = r.repo_id; state.repoName = name;
   state.history = []; state.current = null;
-  if (state.network) { state.network.destroy(); state.network = null; }
   renderHistory();
   $("result").hidden = true; $("empty").hidden = false; $("empty").classList.add("ready");
   $("repoName").textContent = name;
-  $("stats").innerHTML = [["Files", r.files], ["Chunks", r.chunks], ["Links", r.edges], ["Skipped", r.skipped.length]]
+  $("stats").innerHTML = [["Files", r.files], ["Functions", r.chunks], ["Skipped", r.skipped.length]]
     .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
   $("repoCard").hidden = false;
   $("skippedBox").hidden = !r.skipped.length;
@@ -118,7 +111,6 @@ function newRepo(r, name) {
   q.disabled = false; q.placeholder = `Ask anything about ${name}`;
   $("askBtn").disabled = false;
   lift("#repoCard");
-  if (state.view === "map") renderMap();
   if (window.innerWidth <= 860) setView("ask");
   q.focus({ preventScroll: true });
 }
@@ -170,30 +162,25 @@ function inline(html) {
              .replace(/^(\s*)[-*]\s+/gm, "$1• ");
 }
 
-function linkCites(html, cites) {
-  // swap each cited label for a private-use marker first, so shorter labels can't match inside longer ones
-  [...cites.keys()].sort((a, b) => (cites[b].label || "").length - (cites[a].label || "").length).forEach((i) => {
-    const label = cites[i].label;
-    if (!label) return;
-    const L = reEsc(esc(label));
-    html = html.replace(new RegExp(`\\s*(?:\\[${L}\\]|\`${L}\`|\\(${L}\\)|${L})`, "g"), `\uE000${i}\uE001`);
+function stripCites(html, cites) {
+  // the references are shown as chips below, so remove the raw "[file.py:1-2]" labels from the sentence
+  cites.forEach((c) => {
+    if (!c.label) return;
+    const L = reEsc(esc(c.label));
+    html = html.replace(new RegExp(`\\s*(?:\\[${L}\\]|\`${L}\`|\\(${L}\\)|${L})`, "g"), "");
   });
-  return html;
+  return html.replace(/\s+([.,;:])/g, "$1");
 }
 
 function renderAnswer(text, cites) {
   const parts = esc(text).split(/```[\w+-]*\n?/);
-  const html = parts.map((p, i) => (i % 2
+  return parts.map((p, i) => (i % 2
     ? `<pre><code>${p.replace(/\n+$/, "")}</code></pre>`
-    : inline(linkCites(p.replace(/^\s+|\s+$/g, ""), cites)))).join("");
-  return html.replace(/\uE000(\d+)\uE001/g, (_, i) => {
-    const c = cites[+i];
-    return `<button type="button" class="cite-n${c.verified ? "" : " bad"}" data-i="${i}" title="${esc(c.file)}:${c.start}-${c.end}${c.verified ? "" : " (not verified)"}">${+i + 1}</button>`;
-  });
+    : inline(stripCites(p.replace(/^\s+|\s+$/g, ""), cites)))).join("");
 }
 
-/* ---------- evidence: the cited code, with a light Python highlight ---------- */
-const TOKEN = /(#.*$)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(def|class|return|if|elif|else|for|while|in|not|and|or|is|import|from|as|try|except|finally|raise|with|lambda|yield|None|True|False|pass|break|continue|async|await|global|assert)\b|\b(\d+(?:\.\d+)?)\b/g;
+/* ---------- references: file and line chips; a click shows the cited code ---------- */
+const TOKEN = /(#.*$)|("""[\s\S]*?"""|'\'\'[\s\S]*?\'\'\'|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(def|class|return|if|elif|else|for|while|in|not|and|or|is|import|from|as|try|except|finally|raise|with|lambda|yield|None|True|False|pass|break|continue|async|await|global|assert)\b|\b(\d+(?:\.\d+)?)\b/g;
 function highlight(line) {
   let out = "", last = 0, m;
   TOKEN.lastIndex = 0;
@@ -206,31 +193,26 @@ function highlight(line) {
   return out + esc(line.slice(last));
 }
 
-const EV_MAX = 40; // lines shown per card
-async function evidenceCard(c, i, repoId) {
-  const head = `<header><span class="num">${i + 1}</span><span class="path" title="${esc(c.file)}">${esc(c.file)}</span><span class="rng">${c.start}-${c.end}</span>` +
-    `<span class="state ${c.verified ? "ok" : "bad"}">${c.verified ? "Verified" : "Not verified"}</span></header>`;
+const SNIP_MAX = 30; // lines shown
+async function showSnippet(item, i) {
+  const c = item.r.citations[i], box = $("snippet");
+  document.querySelectorAll("#sources .cite").forEach((b) => b.classList.toggle("on", +b.dataset.i === i));
+  const to = Math.min(c.end, c.start + SNIP_MAX - 1);
   try {
-    const to = Math.min(c.end, c.start + EV_MAX - 1);
-    const r = await api(`/api/repos/${repoId}/file?path=${encodeURIComponent(c.file)}&start=${c.start}&end=${to}`);
-    const lines = r.lines.map((l) => `<span class="ln on"><i>${l.n}</i>${highlight(l.text)}</span>`).join("");
-    const more = c.end > to ? `<div class="more">Showing the first ${EV_MAX} of ${c.end - c.start + 1} cited lines.</div>` : "";
-    return `<article class="ev" id="ev-${i}" data-i="${i}">${head}<pre>${lines}</pre>${more}</article>`;
-  } catch (_) {
-    return `<article class="ev" id="ev-${i}" data-i="${i}">${head}<p class="note">${c.verified ? "Could not load this code." : "This file or line range is not in the retrieved code."}</p></article>`;
+    const r = await api(`/api/repos/${state.repoId}/file?path=${encodeURIComponent(c.file)}&start=${c.start}&end=${to}`);
+    if (state.current !== item) return;
+    box.innerHTML = `<div class="head">${esc(r.path)} &middot; lines ${c.start}-${c.end}</div><pre>` +
+      r.lines.map((l) => `<span class="ln on"><i>${l.n}</i>${highlight(l.text)}</span>`).join("") + "</pre>" +
+      (c.end > to ? `<div class="head more">Showing the first ${SNIP_MAX} of ${c.end - c.start + 1} lines.</div>` : "");
+  } catch (err) {
+    box.innerHTML = `<div class="head">${c.verified ? "Could not load this code." : "This file or line range is not in the retrieved code."}</div>`;
   }
+  box.hidden = false;
+  lift(box, { y: 8 });
 }
-
-function focusEvidence(i) {
-  const el = $(`ev-${i}`);
-  if (!el) return;
-  el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "nearest" });
-  el.classList.add("flash");
-  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove("flash")));
-}
-document.addEventListener("click", (e) => {
-  const b = e.target.closest(".cite-n");
-  if (b) focusEvidence(+b.dataset.i);
+$("sources").addEventListener("click", (e) => {
+  const b = e.target.closest(".cite");
+  if (b && state.current && state.current.r) showSnippet(state.current, +b.dataset.i);
 });
 
 /* ---------- history ---------- */
@@ -245,48 +227,36 @@ $("history").addEventListener("click", (e) => {
   if (b && state.history[+b.dataset.i]) { showItem(state.history[+b.dataset.i]); if (window.innerWidth <= 860) setView("ask"); }
 });
 
-/* ---------- showing one question with its answer and evidence ---------- */
+/* ---------- showing one question with its answer ---------- */
 function showItem(item) {
   state.current = item;
   $("empty").hidden = true; $("result").hidden = false;
   $("qTitle").textContent = item.q;
+  $("snippet").hidden = true;
   renderHistory();
   toTop();
   if (!item.r && !item.err) {
     $("aBody").className = "abody busy";
     $("aBody").innerHTML = '<span class="dots"><i></i><i></i><i></i></span><span>Reading the code</span>';
-    $("aMeta").innerHTML = ""; $("ctxBox").hidden = true;
-    $("evCount").textContent = "";
-    $("evList").innerHTML = '<p class="ev-empty">The code behind each reference will appear here.</p>';
+    $("aMeta").innerHTML = ""; $("sources").innerHTML = "";
     return;
   }
   if (item.err) {
     $("aBody").className = "abody err"; $("aBody").textContent = item.err;
-    $("aMeta").innerHTML = ""; $("ctxBox").hidden = true;
-    $("evCount").textContent = ""; $("evList").innerHTML = "";
+    $("aMeta").innerHTML = ""; $("sources").innerHTML = "";
     return;
   }
   const r = item.r;
   const ok = r.citations.filter((c) => c.verified).length, total = r.citations.length, bad = total - ok;
   $("aBody").className = "abody";
   $("aBody").innerHTML = r.answer.trim() ? renderAnswer(r.answer, r.citations) : "The model returned an empty answer.";
-  $("aMeta").innerHTML = (!total ? '<span>No references in this answer</span>' : bad
+  $("aMeta").innerHTML = (!total ? "<span>No references in this answer</span>" : bad
     ? `<span class="verdict bad">${bad} of ${total} not verified</span>`
     : `<span class="verdict ok">${ok}/${total} references verified</span>`) +
-    `<span>${r.mode === "graph" ? "Graph" : "Baseline"} · ${r.retrieved.length} chunks</span>`;
-  $("ctx").innerHTML = r.retrieved.map((x) =>
-    `<li><span class="where"><b>${esc(x.name)}</b>${esc(x.file)}:${x.start}-${x.end}</span><span class="role ${esc(x.reason)}">${esc(x.reason)}</span></li>`).join("");
-  $("ctxCount").textContent = r.retrieved.length; $("ctxBox").hidden = false;
-  $("evCount").textContent = total ? `${total} ${total === 1 ? "reference" : "references"}` : "";
-  state.last = r;
-  lift("#aBody, #aMeta", { y: 10 });
-  if (item.evHtml) { $("evList").innerHTML = item.evHtml; return; }
-  if (!total) { $("evList").innerHTML = '<p class="ev-empty">This answer has no references. Try asking about a specific function or file.</p>'; return; }
-  $("evList").innerHTML = '<p class="ev-empty">Loading the cited code</p>';
-  Promise.all(r.citations.map((c, i) => evidenceCard(c, i, state.repoId))).then((cards) => {
-    item.evHtml = cards.join("");
-    if (state.current === item) { $("evList").innerHTML = item.evHtml; lift("#evList .ev", { y: 10 }); }
-  });
+    `<span>${r.mode === "graph" ? "Graph" : "Baseline"} retrieval · ${r.retrieved.length} chunks</span>`;
+  $("sources").innerHTML = r.citations.map((c, i) =>
+    `<button type="button" class="cite${c.verified ? "" : " bad"}" data-i="${i}" title="Show the cited code">${esc(c.file.split("/").pop())}:${c.start}-${c.end}${c.verified ? "" : ' <span class="w">not verified</span>'}</button>`).join("");
+  lift("#aBody, #aMeta, #sources .cite", { y: 10 });
 }
 
 /* ---------- ask ---------- */
@@ -310,57 +280,13 @@ async function ask() {
   const item = { q, r: null, err: null, evHtml: null };
   state.history.push(item);
   showItem(item);
-  if (state.view === "map") setView("ask");
   try {
     item.r = await api("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ repo_id: state.repoId, question: q, mode: state.mode }) });
-    state.mapFor = null;
   } catch (e) { item.err = e.message; }
   finally {
     state.busy = false; $("askBtn").disabled = !state.repoId;
     if (state.current === item) showItem(item);
     qbox.focus({ preventScroll: true });
   }
-}
-
-/* ---------- retrieval map: only the code used for the last answer ---------- */
-const MAP_FONT = { color: "#B8B8BD", size: 13, face: "Host Grotesk, system-ui, sans-serif" };
-const MAP_COLOR = { seed: "#F5F5F5", caller: "#A9A9AE", callee: "#5A5A5F" };
-
-function mapMsg(msg) {
-  const box = $("mapBox");
-  if (state.network) { state.network.destroy(); state.network = null; }
-  box.classList.remove("live");
-  box.textContent = msg;
-  $("mapInfo").innerHTML = "&nbsp;";
-}
-
-async function renderMap() {
-  if (!state.repoId) return mapMsg("Import a repository and ask a question to see which code was used.");
-  if (!state.last) return mapMsg("Ask a question first. This view shows which code was used to answer it.");
-  if (typeof vis === "undefined") return mapMsg("Could not load the graph library. Check your internet connection.");
-  if (state.mapFor === state.last) return; // already drawn for this answer
-  const last = state.last;
-  try {
-    if (!state.graphData) state.graphData = await api(`/api/repos/${state.repoId}/graph`);
-    if (state.last !== last || state.view !== "map") return;
-    const used = new Map(last.retrieved.map((x) => [x.id, x]));
-    const nodes = new vis.DataSet(last.retrieved.map((x) => ({
-      id: x.id, label: x.name.split(".").pop(), shape: "dot", size: x.reason === "seed" ? 20 : 14,
-      color: { background: MAP_COLOR[x.reason] || MAP_COLOR.callee, border: MAP_COLOR[x.reason] || MAP_COLOR.callee }, font: MAP_FONT })));
-    const edges = new vis.DataSet(state.graphData.edges.filter((e) => used.has(e.from) && used.has(e.to)).map((e) => ({
-      from: e.from, to: e.to, arrows: { to: { scaleFactor: 0.6 } }, color: { color: "rgba(245,245,245,0.28)" }, width: 1.2, smooth: { type: "continuous" } })));
-    const box = $("mapBox"); box.textContent = ""; box.classList.add("live");
-    if (state.network) state.network.destroy();
-    state.network = new vis.Network(box, { nodes, edges }, {
-      physics: { solver: "forceAtlas2Based", forceAtlas2Based: { gravitationalConstant: -60, springLength: 110 }, stabilization: { iterations: 250 } },
-      interaction: { hover: true }, nodes: { borderWidth: 0 } });
-    state.network.once("stabilizationIterationsDone", () => state.network.fit({ animation: false, minZoomLevel: 0.2, maxZoomLevel: 1.4 }));
-    state.network.on("click", (p) => {
-      const x = p.nodes[0] && used.get(p.nodes[0]);
-      $("mapInfo").innerHTML = x ? `<b>${esc(x.name)}</b> &middot; ${esc(x.file)}:${x.start}-${x.end} &middot; ${esc(x.reason)}` : "Click a dot to see which code it is.";
-    });
-    $("mapInfo").textContent = "Click a dot to see which code it is.";
-    state.mapFor = last;
-  } catch (e) { mapMsg(e.message); }
 }

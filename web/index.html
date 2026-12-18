@@ -18,9 +18,8 @@
 
       <nav class="tabs" id="tabs" role="tablist" aria-label="Views">
         <span class="ind" aria-hidden="true"></span>
-        <button type="button" role="tab" data-view="repo" class="only-sm">Repo</button>
+        <button type="button" role="tab" data-view="repo">Repo</button>
         <button type="button" role="tab" data-view="ask" class="on" aria-selected="true">Ask</button>
-        <button type="button" role="tab" data-view="map" aria-selected="false">Map</button>
       </nav>
 
       <span id="keyStatus" class="keypill"><i class="dot"></i><span>Checking key</span></span>
@@ -80,7 +79,7 @@
           <div class="work-inner" id="workInner">
             <div class="empty" id="empty">
               <h1 id="headline">Ask your codebase.</h1>
-              <p class="lead">Get a short answer with numbered references, and see the exact lines behind each one, checked against the code that was actually retrieved.</p>
+              <p class="lead">Get a short, direct answer. Every file and line it points to is checked against the code that was actually retrieved.</p>
               <div class="ideas" id="ideas" aria-label="Example questions">
                 <button type="button">What does this project do?</button>
                 <button type="button">Where does the program start?</button>
@@ -91,36 +90,12 @@
             </div>
 
             <article class="result" id="result" hidden>
-              <section class="answer-pane" aria-label="Answer">
-                <h2 class="qtitle" id="qTitle"></h2>
-                <div id="aBody" class="abody"></div>
-                <div id="aMeta" class="meta-row"></div>
-                <details id="ctxBox" hidden><summary>Retrieved code (<span id="ctxCount">0</span>)</summary><ul id="ctx" class="ctx plain"></ul></details>
-              </section>
-
-              <aside class="evidence" aria-label="Evidence" data-lenis-prevent>
-                <div class="ev-head"><b>Evidence</b><span id="evCount"></span></div>
-                <div id="evList" class="ev-list"></div>
-              </aside>
+              <h2 class="qtitle" id="qTitle"></h2>
+              <div id="aBody" class="abody"></div>
+              <div id="aMeta" class="meta-row"></div>
+              <div id="sources" class="chips" aria-label="Sources"></div>
+              <div id="snippet" class="snippet" hidden></div>
             </article>
-          </div>
-        </div>
-      </section>
-
-      <section class="view view-map" id="mapView" aria-label="Retrieval map" hidden>
-        <div class="map-head">
-          <h2>Retrieval map</h2>
-          <p>The code CodeSage pulled in to answer your last question, and how those pieces call each other.</p>
-        </div>
-        <div class="map-field">
-          <div id="mapBox" class="mapbox" role="img" aria-label="Graph of the code chunks used for the last answer"></div>
-          <div class="map-foot">
-            <div class="legend">
-              <span><i class="k seed"></i>Best match</span>
-              <span><i class="k caller"></i>Calls a match</span>
-              <span><i class="k callee"></i>Called by a match</span>
-            </div>
-            <p id="mapInfo" class="map-info">Click a dot to see which code it is.</p>
           </div>
         </div>
       </section>
@@ -138,7 +113,6 @@
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/CustomEase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/SplitText.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/lenis@1.3.4/dist/lenis.min.js"></script>
-  <script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
