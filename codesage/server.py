@@ -6,16 +6,17 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import config
-from .answer import ModelError, answer_question
+from .answer import ModelError, answer_question, clean_history, groq_generate, normalize_text, rewrite_question
 from .github import GithubError, fetch_repo_zip, parse_github_url
 from .graph import build_graph, to_json
 from .index import Index, MissingApiKey, build_or_load
+from .impact import analyze, build_summary_prompt, find_symbols, popular_symbols
 from .ingest import IngestError, safe_extract
 from .parser import Chunk, parse_repo
 from .retrieve import retrieve
@@ -97,10 +98,16 @@ def import_github(body: ImportBody):
     return stats
 
 
+class Turn(BaseModel):
+    q: str
+    a: str = ""
+
+
 class AskBody(BaseModel):
     repo_id: str
     question: str
     mode: str = "graph"
+    history: list[Turn] = []  # earlier questions and answers, so follow-ups like "who calls it?" work
 
 
 @app.post("/api/ask")
@@ -120,8 +127,9 @@ def ask(body: AskBody):
         with _index_lock:  # concurrent first questions must not embed the repo twice
             if repo.index is None:
                 repo.index = build_or_load(repo.root, repo.chunks)
-        retrieved = retrieve(repo.index, repo.graph, body.question, body.mode)
-        result = answer_question(body.question, retrieved)
+        question = rewrite_question(body.question, clean_history([t.model_dump() for t in body.history]))
+        retrieved = retrieve(repo.index, repo.graph, question, body.mode)
+        result = answer_question(question, retrieved)
     except MissingApiKey as e:
         raise HTTPException(503, str(e))
     except ModelError as e:
@@ -130,12 +138,44 @@ def ask(body: AskBody):
         raise HTTPException(500, f"unexpected error: {e.__class__.__name__}: {e}")
     result["retrieved"] = [r.to_dict() for r in retrieved]
     result["mode"] = body.mode
+    result["rewritten"] = question if question != body.question else None
     return result
 
 
 @app.get("/api/repos/{repo_id}/graph")
 def graph(repo_id: str):
     return to_json(_load(repo_id).graph)
+
+
+def _symbol(c: Chunk) -> dict:
+    return {"id": c.id, "name": c.name, "kind": c.kind, "file": c.file, "start": c.start, "end": c.end}
+
+
+@app.get("/api/repos/{repo_id}/symbols")
+def symbols(repo_id: str, q: str = Query("", max_length=100)):
+    """Functions and classes whose name matches, for the impact search box. No query: the most-called ones."""
+    repo = _load(repo_id)
+    found = find_symbols(repo.chunks, q) if q.strip() else popular_symbols(repo.graph, repo.chunks)
+    return {"symbols": [_symbol(c) for c in found]}
+
+
+@app.get("/api/repos/{repo_id}/impact")
+def impact(repo_id: str, chunk_id: str = Query(..., alias="id", max_length=300), summary: bool = False):
+    """What depends on one function: callers (direct and indirect), tests, what it calls, and a risk level."""
+    repo = _load(repo_id)
+    by_id = {c.id: c for c in repo.chunks}
+    target = by_id.get(chunk_id)
+    if target is None or target.kind == "module":
+        raise HTTPException(404, "unknown function or class")
+    result = analyze(repo.graph, by_id, chunk_id)
+    if summary:
+        if not config.api_key():
+            raise HTTPException(503, "GROQ_API_KEY is not set. Add it to .env and restart the server.")
+        try:
+            result["summary"] = normalize_text(groq_generate(build_summary_prompt(result, target.code), max_tokens=700)).strip()
+        except ModelError as e:
+            raise HTTPException(e.status, str(e))
+    return result
 
 
 @app.get("/api/repos/{repo_id}/file")

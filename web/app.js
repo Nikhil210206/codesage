@@ -60,7 +60,7 @@ if (window.gsap) {
   } catch (_) { /* the page works without motion */ }
 }
 
-/* ---------- tabs: Repo / Ask, shown on small screens only ---------- */
+/* ---------- tabs: Ask / Impact (and Repo on small screens) ---------- */
 const tabs = $("tabs"), tabInd = tabs.querySelector(".ind"), tabBtns = [...tabs.querySelectorAll("button")];
 
 function placeTab() {
@@ -74,10 +74,16 @@ function setView(v) {
   state.view = v;
   $("app").dataset.view = v;
   tabBtns.forEach((b) => { const on = b.dataset.view === v; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+  $("askView").hidden = v === "impact";
+  $("impactView").hidden = v !== "impact";
   placeTab();
+  if (v === "impact" && state.repoId && !imQ.disabled) imQ.focus({ preventScroll: true });
 }
 tabBtns.forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
-window.addEventListener("resize", placeTab);
+window.addEventListener("resize", () => {
+  if (window.innerWidth > 860 && state.view === "repo") setView("ask"); // the repo panel is always visible on wide screens
+  placeTab();
+});
 if (document.fonts) document.fonts.ready.then(placeTab);
 setView("ask");
 
@@ -110,6 +116,7 @@ function newRepo(r, name) {
   const q = $("question");
   q.disabled = false; q.placeholder = `Ask anything about ${name}`;
   $("askBtn").disabled = false;
+  resetImpact();
   lift("#repoCard");
   if (window.innerWidth <= 860) setView("ask");
   q.focus({ preventScroll: true });
@@ -194,19 +201,24 @@ function highlight(line) {
 }
 
 const SNIP_MAX = 30; // lines shown
+/** Fill `box` with the code at file:start-end (first SNIP_MAX lines). Returns false if it could not load. */
+async function codeInto(box, file, start, end) {
+  const to = Math.min(end, start + SNIP_MAX - 1);
+  try {
+    const r = await api(`/api/repos/${state.repoId}/file?path=${encodeURIComponent(file)}&start=${start}&end=${to}`);
+    box.innerHTML = `<div class="head">${esc(r.path)} &middot; lines ${start}-${end}</div><pre>` +
+      r.lines.map((l) => `<span class="ln on"><i>${l.n}</i>${highlight(l.text)}</span>`).join("") + "</pre>" +
+      (end > to ? `<div class="head more">Showing the first ${SNIP_MAX} of ${end - start + 1} lines.</div>` : "");
+    return true;
+  } catch (_) { return false; }
+}
+
 async function showSnippet(item, i) {
   const c = item.r.citations[i], box = $("snippet");
   document.querySelectorAll("#sources .cite").forEach((b) => b.classList.toggle("on", +b.dataset.i === i));
-  const to = Math.min(c.end, c.start + SNIP_MAX - 1);
-  try {
-    const r = await api(`/api/repos/${state.repoId}/file?path=${encodeURIComponent(c.file)}&start=${c.start}&end=${to}`);
-    if (state.current !== item) return;
-    box.innerHTML = `<div class="head">${esc(r.path)} &middot; lines ${c.start}-${c.end}</div><pre>` +
-      r.lines.map((l) => `<span class="ln on"><i>${l.n}</i>${highlight(l.text)}</span>`).join("") + "</pre>" +
-      (c.end > to ? `<div class="head more">Showing the first ${SNIP_MAX} of ${c.end - c.start + 1} lines.</div>` : "");
-  } catch (err) {
-    box.innerHTML = `<div class="head">${c.verified ? "Could not load this code." : "This file or line range is not in the retrieved code."}</div>`;
-  }
+  const ok = await codeInto(box, c.file, c.start, c.end);
+  if (state.current !== item) return;
+  if (!ok) box.innerHTML = `<div class="head">${c.verified ? "Could not load this code." : "This file or line range is not in the retrieved code."}</div>`;
   box.hidden = false;
   lift(box, { y: 8 });
 }
@@ -233,6 +245,7 @@ function showItem(item) {
   $("empty").hidden = true; $("result").hidden = false;
   $("qTitle").textContent = item.q;
   $("snippet").hidden = true;
+  $("qNote").hidden = true;
   renderHistory();
   toTop();
   if (!item.r && !item.err) {
@@ -248,14 +261,16 @@ function showItem(item) {
   }
   const r = item.r;
   const ok = r.citations.filter((c) => c.verified).length, total = r.citations.length, bad = total - ok;
+  if (r.rewritten) { $("qNote").innerHTML = "<b>Searched for:</b> "; $("qNote").append(r.rewritten); $("qNote").hidden = false; }
   $("aBody").className = "abody";
   $("aBody").innerHTML = r.answer.trim() ? renderAnswer(r.answer, r.citations) : "The model returned an empty answer.";
   $("aMeta").innerHTML = (!total ? "<span>No references in this answer</span>" : bad
     ? `<span class="verdict bad">${bad} of ${total} not verified</span>`
     : `<span class="verdict ok">${ok}/${total} references verified</span>`) +
-    `<span>${r.mode === "graph" ? "Graph" : "Baseline"} retrieval · ${r.retrieved.length} chunks</span>`;
+    `<span>${r.mode === "graph" ? "Hybrid search + graph" : "Hybrid search"} · ${r.retrieved.length} chunks</span>`;
   $("sources").innerHTML = r.citations.map((c, i) =>
     `<button type="button" class="cite${c.verified ? "" : " bad"}" data-i="${i}" title="Show the cited code">${esc(c.file.split("/").pop())}:${c.start}-${c.end}${c.verified ? "" : ' <span class="w">not verified</span>'}</button>`).join("");
+  qbox.placeholder = "Ask a follow-up, or something new";
   lift("#aBody, #aMeta, #sources .cite", { y: 10 });
 }
 
@@ -277,12 +292,14 @@ async function ask() {
   if (!state.repoId || !q || state.busy) return;
   state.busy = true; $("askBtn").disabled = true;
   qbox.value = ""; autosize();
-  const item = { q, r: null, err: null, evHtml: null };
+  // the last few finished exchanges, so a follow-up like "who calls that?" knows what "that" is
+  const history = state.history.filter((h) => h.r).slice(-3).map((h) => ({ q: h.r.rewritten || h.q, a: h.r.answer }));
+  const item = { q, r: null, err: null };
   state.history.push(item);
   showItem(item);
   try {
     item.r = await api("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repo_id: state.repoId, question: q, mode: state.mode }) });
+      body: JSON.stringify({ repo_id: state.repoId, question: q, mode: state.mode, history }) });
   } catch (e) { item.err = e.message; }
   finally {
     state.busy = false; $("askBtn").disabled = !state.repoId;
@@ -290,3 +307,151 @@ async function ask() {
     qbox.focus({ preventScroll: true });
   }
 }
+
+/* ---------- impact: what depends on a function ---------- */
+const imQ = $("impactQ"), symList = $("symList");
+let symTimer = 0, symSeq = 0, symItems = [], symActive = -1;
+
+function resetImpact() {
+  symSeq++; symItems = []; symActive = -1;
+  symList.hidden = true; imQ.value = "";
+  imQ.disabled = !state.repoId;
+  imQ.placeholder = state.repoId ? "Search a function or class, for example verify_citations" : "Import a repository to search its functions";
+  $("impactResult").hidden = true; $("impactResult").innerHTML = "";
+  $("impactEmpty").hidden = false; $("impactIdeas").hidden = true;
+  $("impactStep").hidden = !!state.repoId;
+  if (!state.repoId) return;
+  const rid = state.repoId;
+  api(`/api/repos/${rid}/symbols`).then((r) => {  // the most depended-on functions, as a place to start
+    if (state.repoId !== rid || !r.symbols.length) return;
+    $("impactIdeas").innerHTML = r.symbols.map((x, i) => `<button type="button" data-i="${i}">${esc(x.name)}</button>`).join("");
+    $("impactIdeas")._items = r.symbols;
+    $("impactIdeas").hidden = false;
+  }).catch(() => {});
+}
+
+function renderSymbols(list) {
+  symItems = list; symActive = -1;
+  symList.innerHTML = list.length
+    ? list.map((x, i) => `<li role="option"><button type="button" data-i="${i}"><b>${esc(x.name)}</b><em>${esc(x.kind)}</em><span class="loc">${esc(x.file)}:${x.start}</span></button></li>`).join("")
+    : '<li class="none">No function or class has that name.</li>';
+  symList.hidden = false;
+  imQ.setAttribute("aria-expanded", "true");
+}
+
+function closeSymbols() { symList.hidden = true; imQ.setAttribute("aria-expanded", "false"); }
+
+async function searchSymbols() {
+  const q = imQ.value.trim();
+  if (!state.repoId || !q) return closeSymbols();
+  const seq = ++symSeq;
+  try {
+    const r = await api(`/api/repos/${state.repoId}/symbols?q=${encodeURIComponent(q)}`);
+    if (seq === symSeq) renderSymbols(r.symbols);
+  } catch (_) { closeSymbols(); }
+}
+
+imQ.addEventListener("input", () => { clearTimeout(symTimer); symTimer = setTimeout(searchSymbols, 150); });
+imQ.addEventListener("focus", () => { if (imQ.value.trim() && symItems.length) renderSymbols(symItems); });
+imQ.addEventListener("keydown", (e) => {
+  const btns = [...symList.querySelectorAll("button")];
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (!btns.length) return;
+    e.preventDefault();
+    symActive = (symActive + (e.key === "ArrowDown" ? 1 : -1) + btns.length) % btns.length;
+    btns.forEach((b, i) => b.classList.toggle("on", i === symActive));
+    btns[symActive].scrollIntoView({ block: "nearest" });
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    const pick = symItems[symActive >= 0 ? symActive : 0];
+    if (pick && !symList.hidden) runImpact(pick);
+    else searchSymbols();
+  } else if (e.key === "Escape") closeSymbols();
+});
+symList.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && symItems[+b.dataset.i]) runImpact(symItems[+b.dataset.i]); });
+$("impactIdeas").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) runImpact($("impactIdeas")._items[+b.dataset.i]); });
+document.addEventListener("click", (e) => { if (!e.target.closest(".searchbar")) closeSymbols(); });
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const impactRow = (a) => {
+  const mod = a.kind === "module";  // top-level code in a file: it can call things, but it is not a function to analyze
+  return `<li><div class="row"><button type="button" class="open" data-file="${esc(a.file)}" data-start="${a.start}" data-end="${a.end}">` +
+    `<b>${mod ? "Top-level code" : esc(a.name)}</b><span class="loc">${esc(a.file)}:${a.start}-${a.end}</span>${a.via ? `<span class="via">through ${esc(a.via)}</span>` : ""}</button>` +
+    (mod ? "" : `<button type="button" class="go" data-id="${esc(a.id)}" data-name="${esc(a.name)}" aria-label="See what depends on ${esc(a.name)}">Analyze</button>`) +
+    `</div><div class="snippet" hidden></div></li>`;
+};
+const impactSection = (title, list) => list.length
+  ? `<h3 class="sec">${title}<span class="n">${list.length}</span></h3><ul class="rows plain">${list.map(impactRow).join("")}</ul>` : "";
+
+function renderImpact(r) {
+  const t = r.target, st = r.stats;
+  const prod = r.callers.filter((a) => !a.is_test), tests = r.callers.filter((a) => a.is_test);
+  const direct = prod.filter((a) => a.depth === 1), indirect = prod.filter((a) => a.depth > 1);
+  const notes = [];
+  if (st.total && !st.tests) notes.push("No test calls it directly, so a change may go unnoticed.");
+  if (st.truncated) notes.push("The list is cut short because very many functions depend on it.");
+  $("impactResult").innerHTML =
+    `<h2 class="qtitle">${esc(t.name)}<span class="kind">${esc(t.kind)}</span></h2>` +
+    `<p class="where">${esc(t.file)} &middot; lines ${t.start}-${t.end}</p>` +
+    `<div class="risk ${esc(r.risk.level)}"><span class="lvl">${{ low: "Low", medium: "Medium", high: "High" }[r.risk.level]} risk</span><span>${esc(r.risk.reason)}</span></div>` +
+    `<dl class="kpis"><div><dt>Call it directly</dt><dd>${st.direct}</dd></div><div><dt>Affected in total</dt><dd>${st.total}</dd></div>` +
+    `<div><dt>${st.files === 1 ? "File" : "Files"} affected</dt><dd>${st.files}</dd></div><div><dt>${st.tests === 1 ? "Test calls" : "Tests call"} it</dt><dd>${st.tests}</dd></div></dl>` +
+    `<div class="actions"><button type="button" class="btn secondary" id="explainBtn">Explain the risk</button>` +
+    `<button type="button" class="btn secondary open" data-file="${esc(t.file)}" data-start="${t.start}" data-end="${t.end}" id="showCode">Show the code</button></div>` +
+    `<div class="snippet" id="targetCode" hidden></div><div id="impactSummary" class="sumtext" hidden></div>` +
+    (notes.length ? `<p class="fine">${esc(notes.join(" "))}</p>` : "") +
+    impactSection("Call it directly", direct) +
+    impactSection(`Affected through them <span class="fine" style="display:inline;margin:0">(up to ${st.max_depth} calls away)</span>`, indirect) +
+    impactSection("Tests that call it", tests) +
+    (r.depends_on.length ? `<h3 class="sec">It depends on<span class="n">${r.depends_on.length}</span></h3><ul class="rows plain">${r.depends_on.map(impactRow).join("")}</ul>` : "");
+  $("impactEmpty").hidden = true;
+  $("impactResult").hidden = false;
+  $("impactWork").scrollTop = 0;
+  lift("#impactResult > *", { y: 10, stagger: 0.04 });
+}
+
+let impactSeq = 0;
+async function runImpact(sym) {
+  if (!state.repoId || !sym) return;
+  closeSymbols(); imQ.value = sym.name;
+  const seq = ++impactSeq;
+  $("impactEmpty").hidden = true; $("impactResult").hidden = false;
+  $("impactResult").innerHTML = '<p class="abody busy"><span class="dots"><i></i><i></i><i></i></span><span>Tracing what calls it</span></p>';
+  try {
+    const r = await api(`/api/repos/${state.repoId}/impact?id=${encodeURIComponent(sym.id)}`);
+    if (seq !== impactSeq) return;
+    state.impact = r;
+    renderImpact(r);
+  } catch (e) {
+    if (seq === impactSeq) $("impactResult").innerHTML = `<p class="abody err">${esc(e.message)}</p>`;
+  }
+}
+
+$("impactResult").addEventListener("click", async (e) => {
+  const open = e.target.closest(".open"), go = e.target.closest(".go");
+  if (go) return runImpact({ id: go.dataset.id, name: go.dataset.name });
+  if (open) {  // show or hide the code under the row
+    const box = open.id === "showCode" ? $("targetCode") : open.closest("li").querySelector(".snippet");
+    if (!box.hidden) { box.hidden = true; return; }
+    if (!box.innerHTML) {
+      const ok = await codeInto(box, open.dataset.file, +open.dataset.start, +open.dataset.end);
+      if (!ok) box.innerHTML = '<div class="head">Could not load this code.</div>';
+    }
+    box.hidden = false;
+    return;
+  }
+  if (e.target.closest("#explainBtn")) {
+    const r = state.impact, out = $("impactSummary"), btn = $("explainBtn");
+    if (!r) return;
+    if (r.summary) { out.hidden = !out.hidden; return; }
+    btn.disabled = true;
+    out.className = "sumtext busy"; out.textContent = "Reading the code"; out.hidden = false;
+    try {
+      const res = await api(`/api/repos/${state.repoId}/impact?id=${encodeURIComponent(r.target.id)}&summary=true`);
+      r.summary = res.summary;
+      if (state.impact === r) { out.className = "sumtext"; out.textContent = res.summary; }
+    } catch (err) {
+      if (state.impact === r) { out.className = "sumtext err"; out.textContent = err.message; }
+    } finally { btn.disabled = false; }
+  }
+});

@@ -20,6 +20,7 @@
         <span class="ind" aria-hidden="true"></span>
         <button type="button" role="tab" data-view="repo">Repo</button>
         <button type="button" role="tab" data-view="ask" class="on" aria-selected="true">Ask</button>
+        <button type="button" role="tab" data-view="impact" aria-selected="false">Impact</button>
       </nav>
 
       <span id="keyStatus" class="keypill"><i class="dot"></i><span>Checking key</span></span>
@@ -91,11 +92,36 @@
 
             <article class="result" id="result" hidden>
               <h2 class="qtitle" id="qTitle"></h2>
+              <p class="qnote" id="qNote" hidden></p>
               <div id="aBody" class="abody"></div>
               <div id="aMeta" class="meta-row"></div>
               <div id="sources" class="chips" aria-label="Sources"></div>
               <div id="snippet" class="snippet" hidden></div>
             </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- impact: pick a function and see what depends on it -->
+      <section class="view view-impact" id="impactView" aria-label="Impact analysis" hidden>
+        <div class="searchbar">
+          <div class="box">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+            <input id="impactQ" type="text" role="combobox" aria-expanded="false" aria-controls="symList" aria-autocomplete="list"
+                   autocomplete="off" spellcheck="false" maxlength="100" placeholder="Import a repository to search its functions" aria-label="Function or class name" disabled>
+          </div>
+          <ul id="symList" class="symlist plain" role="listbox" hidden></ul>
+        </div>
+
+        <div class="work" id="impactWork">
+          <div class="work-inner">
+            <div class="empty" id="impactEmpty">
+              <h1>What breaks if you change it?</h1>
+              <p class="lead">Search for a function or class. You get everything that depends on it, how risky a change is, and whether tests cover it.</p>
+              <div class="ideas" id="impactIdeas" aria-label="Functions to try" hidden></div>
+              <p class="step" id="impactStep">Start by importing a repository: paste a GitHub link or upload a zip.</p>
+            </div>
+            <article class="result impact" id="impactResult" hidden></article>
           </div>
         </div>
       </section>

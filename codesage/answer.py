@@ -57,7 +57,7 @@ def build_prompt(question: str, retrieved: list[Retrieved]) -> str:
     )
 
 
-def groq_generate(prompt: str) -> str:
+def groq_generate(prompt: str, max_tokens: int = 1500) -> str:
     key = config.api_key()
     if not key:
         raise MissingApiKey("GROQ_API_KEY is not set. Add it to .env and restart the server.")
@@ -69,7 +69,7 @@ def groq_generate(prompt: str) -> str:
             model=config.ANSWER_MODEL,
             messages=[{"role": "user", "content": prompt}],
             temperature=0.1,
-            max_completion_tokens=1500,
+            max_completion_tokens=max_tokens,
             reasoning_effort="low",  # short, fast answers; the style rules do the rest
         )
     except groq.AuthenticationError:
@@ -127,3 +127,51 @@ def answer_question(question: str, retrieved: list[Retrieved],
     text = normalize_text(generate(build_prompt(question, retrieved)))
     cites = verify_citations(parse_citations(text), retrieved)
     return {"answer": text, "citations": cites}
+
+
+# ---------- follow-up questions ----------
+# Words that point back at an earlier answer ("who calls it?", "and that one?").
+_REFERS_BACK = re.compile(r"\b(it|its|that|this|those|these|they|them|there|same|above|previous|earlier|also|instead|else|other|more)\b", re.I)
+_NAMED_THING = re.compile(r"\w+_\w+|\w+\(\)|\w+\.py\b|`[^`]+`")
+MAX_HISTORY = 3
+
+
+def clean_history(history: list[dict]) -> list[dict]:
+    """The last few finished exchanges, shortened, with citation labels removed to save room."""
+    out = []
+    for h in history[-MAX_HISTORY:]:
+        q, a = str(h.get("q", "")).strip(), CITE_RE.sub("", str(h.get("a", ""))).strip()
+        if q:
+            out.append({"q": q[:400], "a": a[:600]})
+    return out
+
+
+def needs_rewrite(question: str, history: list[dict]) -> bool:
+    """Skip the extra model call when the question already names what it is about and points at nothing."""
+    if not history:
+        return False
+    return bool(_REFERS_BACK.search(question)) or not _NAMED_THING.search(question)
+
+
+def build_rewrite_prompt(question: str, history: list[dict]) -> str:
+    turns = "\n".join(f"Q: {h['q']}\nA: {h['a']}" for h in history)
+    return (
+        "You turn a follow-up question about a codebase into a standalone question for searching the code.\n"
+        "Using the conversation, rewrite the LAST question so it makes sense on its own: replace words like "
+        "'it', 'that', 'those' or 'there' with the specific function, class or file they refer to. "
+        "Keep every name exactly as written. If the question is already standalone, or starts a new topic, "
+        "return it unchanged. Output only the question, on one line, with no quotes and no explanation.\n\n"
+        f"## Conversation\n{turns}\n\n## Last question\n{question}\n\n## Standalone question"
+    )
+
+
+def rewrite_question(question: str, history: list[dict], generate: GenerateFn | None = None) -> str:
+    """A standalone version of a follow-up. Falls back to the original if the model returns nothing usable."""
+    history = clean_history(history)
+    if not needs_rewrite(question, history):
+        return question
+    generate = generate or (lambda p: groq_generate(p, max_tokens=600))
+    out = normalize_text(generate(build_rewrite_prompt(question, history))).strip()
+    out = out.splitlines()[0].strip() if out else ""
+    out = re.sub(r"^(standalone question|question)\s*:\s*", "", out, flags=re.I).strip(" \"'`")
+    return out[:400] if len(out) >= 3 else question

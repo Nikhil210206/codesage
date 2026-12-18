@@ -9,6 +9,7 @@ from typing import Callable
 import numpy as np
 
 from . import config
+from .bm25 import BM25
 from .parser import Chunk
 
 EmbedFn = Callable[[list[str], str], np.ndarray]  # (texts, kind) -> (n, d); kind = "document" | "query"
@@ -36,10 +37,21 @@ def chunk_text(c: Chunk) -> str:
     return f"# {c.file} :: {c.name} ({c.kind}){doc}\n{c.code}"
 
 
+def keyword_text(c: Chunk) -> str:
+    """What the keyword index sees: the name three times (names matter most), the path, docstring and code."""
+    return f"{c.name} {c.name} {c.name} {c.file} {c.docstring} {c.code}"
+
+
 def _normalize(m: np.ndarray) -> np.ndarray:
     n = np.linalg.norm(m, axis=1, keepdims=True)
     n[n == 0] = 1.0
     return m / n
+
+
+POOL = 30       # candidates taken from each ranking before they are fused
+RRF_K = 60      # reciprocal-rank-fusion constant; larger flattens the difference between ranks
+EMBED_WEIGHT = 1.0
+KEYWORD_WEIGHT = 1.0
 
 
 class Index:
@@ -48,12 +60,26 @@ class Index:
         self.emb = _normalize(emb.astype(np.float32))
         self.embed_fn = embed_fn
         self.pos = {c.id: i for i, c in enumerate(chunks)}
+        self.bm25 = BM25([keyword_text(c) for c in chunks])
+        self.hybrid = True  # False = embeddings only (the eval flips this to compare)
 
     def search(self, query: str, k: int) -> list[tuple[Chunk, float]]:
         q = _normalize(self.embed_fn([query], "query"))[0]
         scores = self.emb @ q
-        order = np.argsort(-scores)[:k]
-        return [(self.chunks[i], float(scores[i])) for i in order]
+        order = [int(i) for i in np.argsort(-scores)[: max(k, POOL)]]
+        if not self.hybrid:
+            return [(self.chunks[i], float(scores[i])) for i in order[:k]]
+
+        kw = self.bm25.scores(query)
+        kw_order = sorted(kw, key=lambda i: -kw[i])[:POOL]
+        fused: dict[int, float] = {}
+        for rank, i in enumerate(order[:POOL]):
+            fused[i] = fused.get(i, 0.0) + EMBED_WEIGHT / (RRF_K + rank + 1)
+        for rank, i in enumerate(kw_order):
+            fused[i] = fused.get(i, 0.0) + KEYWORD_WEIGHT / (RRF_K + rank + 1)
+        best = max(fused.values())
+        top = sorted(fused, key=lambda i: -fused[i])[:k]
+        return [(self.chunks[i], fused[i] / best) for i in top]  # 1.0 = the best match
 
 
 def build_or_load(repo_dir: Path, chunks: list[Chunk], embed_fn: EmbedFn = local_embed) -> Index:

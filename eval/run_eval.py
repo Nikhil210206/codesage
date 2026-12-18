@@ -1,4 +1,6 @@
-"""Evaluate baseline vs graph retrieval on CodeSage's own source.
+"""Evaluate retrieval strategies on CodeSage's own source.
+
+Strategies: embeddings only vs hybrid (embeddings + BM25 keywords), each as Baseline (top 5) or Graph (+ callers/callees).
 
 Metrics per mode:
   hit rate           - any gold chunk appears among the retrieved chunks
@@ -37,7 +39,7 @@ def zip_own_source() -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for p in sorted((ROOT / "codesage").glob("*.py")):
-            z.write(p, f"codesage/{p.name}")
+            z.write(p, f"repo/codesage/{p.name}")  # ingest strips the outer "repo/" like a GitHub zip wrapper
     return buf.getvalue()
 
 
@@ -56,8 +58,12 @@ def main() -> None:
     index = build_or_load(Path(res.src_dir).parent, chunks)
     print(f"Indexed {len(res.files)} files, {len(chunks)} chunks, {graph.number_of_edges()} edges\n")
 
+    # (label, retrieval mode, hybrid search on?)
+    configs = [("baseline", "baseline", False), ("graph", "graph", False),
+               ("hybrid", "baseline", True), ("hybrid+graph", "graph", True)]
     rows = []
-    for mode in ("baseline", "graph"):
+    for label, mode, hybrid in configs:
+        index.hybrid = hybrid
         for item in questions:
             t0 = time.perf_counter()
             retrieved = retrieve(index, graph, item["q"], mode)
@@ -77,13 +83,13 @@ def main() -> None:
                         time.sleep(20 * (attempt + 1))
             dt = time.perf_counter() - t0
             rows.append({
-                "mode": mode, "question": item["q"],
+                "mode": label, "question": item["q"],
                 "hit": int(bool(got & gold)), "recall": round(len(got & gold) / len(gold), 3),
                 "retrieved": len(got),
                 "citations": len(cites), "verified": sum(c["verified"] for c in cites),
                 "latency_s": round(dt, 2), "error": err,
             })
-            print(f"[{mode:8}] hit={rows[-1]['hit']} recall={rows[-1]['recall']:.2f}  {item['q'][:60]}")
+            print(f"[{label:12}] hit={rows[-1]['hit']} recall={rows[-1]['recall']:.2f}  {item['q'][:60]}")
 
     out = ROOT / "eval" / "results.csv"
     with out.open("w", newline="", encoding="utf-8") as f:
@@ -96,11 +102,11 @@ def main() -> None:
         print(f"\n{len(failed)} answer call(s) failed, e.g.: {failed[0]['error']}")
     print("\n| mode | hit rate | gold recall | avg chunks | citation precision | avg latency (s) |")
     print("|---|---|---|---|---|---|")
-    for mode in ("baseline", "graph"):
-        r = [x for x in rows if x["mode"] == mode]
+    for label, _, _ in configs:
+        r = [x for x in rows if x["mode"] == label]
         n_c = sum(x["citations"] for x in r)
         prec = f"{sum(x['verified'] for x in r) / n_c:.2f}" if n_c else "n/a"
-        print(f"| {mode} | {statistics.mean(x['hit'] for x in r):.2f} | {statistics.mean(x['recall'] for x in r):.2f} "
+        print(f"| {label} | {statistics.mean(x['hit'] for x in r):.2f} | {statistics.mean(x['recall'] for x in r):.2f} "
               f"| {statistics.mean(x['retrieved'] for x in r):.1f} | {prec} | {statistics.mean(x['latency_s'] for x in r):.2f} |")
     print(f"\nWrote {out}")
 
