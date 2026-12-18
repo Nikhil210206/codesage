@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CodeSage</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Code<span>Sage</span></h1>
+    <p>Ask questions about a Python repo. Answers cite <code>file:line</code> and every citation is verified.</p>
+    <span id="keyStatus" class="pill">checking key…</span>
+  </header>
+
+  <main class="grid">
+    <section class="card" id="uploadCard">
+      <h2>1 · Upload repo</h2>
+      <label id="drop" class="drop" tabindex="0">
+        <input type="file" id="zip" accept=".zip" hidden>
+        <strong>Drop a .zip here</strong>
+        <span>or click to choose · Python files only · max 50 MB</span>
+      </label>
+      <div id="uploadStatus" class="status" role="status"></div>
+      <dl id="stats" class="stats" hidden></dl>
+      <details id="skippedBox" hidden><summary>Skipped files</summary><ul id="skipped"></ul></details>
+    </section>
+
+    <section class="card" id="askCard">
+      <h2>2 · Ask</h2>
+      <textarea id="question" rows="4" placeholder="e.g. What happens when a zip is uploaded?" disabled></textarea>
+      <div class="row">
+        <div class="toggle" role="radiogroup" aria-label="Retrieval mode">
+          <button type="button" data-mode="baseline" role="radio" aria-checked="false">Baseline</button>
+          <button type="button" data-mode="graph" role="radio" aria-checked="true" class="on">Graph</button>
+        </div>
+        <button id="askBtn" class="primary" disabled>Ask</button>
+      </div>
+      <p class="hint" id="modeHint">Graph mode adds callers and callees of the top matches.</p>
+    </section>
+
+    <section class="card wide" id="answerCard">
+      <div class="tabs">
+        <button class="tab on" data-tab="answer">Answer</button>
+        <button class="tab" data-tab="graph">Graph</button>
+      </div>
+
+      <div id="tab-answer">
+        <div id="answerStatus" class="status" role="status"></div>
+        <div id="answer" class="answer empty">Upload a repo and ask a question.</div>
+        <div id="cites" class="chips"></div>
+        <div id="snippet" class="snippet" hidden></div>
+        <details id="ctxBox" hidden><summary>Retrieved context (<span id="ctxCount">0</span>)</summary><ul id="ctx" class="ctx"></ul></details>
+      </div>
+
+      <div id="tab-graph" hidden>
+        <p class="hint">Nodes are functions, methods and classes. Highlighted nodes were used for the last answer.</p>
+        <div id="graphBox" class="graphbox"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
