@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CodeSage</title>
   <meta name="description" content="Ask questions about a Python repo. Every answer cites the lines it came from.">
-  <meta name="theme-color" content="#E2462F">
+  <meta name="theme-color" content="#0A0A0B">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@300;400;500;600&family=Fragment+Mono&family=Sofia+Sans+Extra+Condensed:wght@800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@300;400;500;600&family=Fragment+Mono&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header class="top" id="siteHeader">
-    <a class="brand" href="#top" aria-label="CodeSage, back to top">CODESAGE</a>
+    <a class="brand" href="#top" aria-label="CodeSage, back to top">CodeSage</a>
 
     <nav class="navpill" id="navpill" aria-label="Sections">
       <span class="ind" aria-hidden="true"></span>
@@ -23,94 +23,69 @@
     </nav>
 
     <div class="live">
-      <span class="corner hide-sm"><i>Local time</i><b id="clock">--:--</b></span>
+      <b id="clock" class="clock hide-sm">--:--</b>
       <span id="keyStatus" class="keypill"><i class="dot"></i><span>Checking key</span></span>
     </div>
   </header>
 
   <main>
-    <!-- 1. the hero is also the control surface -->
-    <section class="hero" id="top">
-      <div class="hero-grid">
-        <div class="hero-copy">
-          <h1 id="headline" class="display">Ask your<br>codebase.</h1>
-          <div class="stickers" aria-hidden="true">
-            <span class="sticker" style="--r:-6deg">Cited to the line</span>
-            <span class="sticker" style="--r:5deg; animation-delay:.15s">Graph RAG</span>
+    <section class="page" id="top">
+      <h1 id="headline">Ask your codebase. <em>Every answer cites its lines.</em></h1>
+      <p class="lead reveal">Upload a Python repo as a .zip, then ask a question in plain English. Each citation is checked against the code that was retrieved.</p>
+
+      <div class="card reveal" id="controls">
+        <span class="lbl" id="lblRepo">Repository</span>
+        <label id="drop" class="drop" tabindex="0">
+          <input type="file" id="zip" accept=".zip" hidden>
+          <strong>Drop a .zip here</strong>
+          <span>or click to choose a file. Python only, up to 50 MB.</span>
+        </label>
+        <div id="uploadStatus" class="status" role="status"></div>
+        <dl id="stats" class="stats" hidden></dl>
+        <details id="skippedBox" hidden><summary>Skipped files</summary><ul id="skipped" class="plain"></ul></details>
+
+        <span class="lbl" id="lblQ">Question</span>
+        <textarea id="question" rows="4" placeholder="What happens when a zip is uploaded?" disabled></textarea>
+
+        <div class="askrow">
+          <div class="seg" id="seg" data-mode="graph" role="radiogroup" aria-label="Retrieval mode">
+            <span class="ind" aria-hidden="true"></span>
+            <button type="button" data-mode="baseline" role="radio" aria-checked="false">Baseline</button>
+            <button type="button" data-mode="graph" role="radio" aria-checked="true" class="on">Graph</button>
           </div>
-          <p class="lead reveal">Upload a Python repo and ask in plain English. Every citation is checked against the code that was retrieved.</p>
-          <dl id="stats" class="stats" hidden></dl>
-          <details id="skippedBox" class="reveal" hidden><summary>Skipped files</summary><ul id="skipped" class="plain"></ul></details>
+          <button id="askBtn" class="btn primary" disabled>Ask<span class="disc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"></path></svg></span></button>
         </div>
-
-        <div class="panel reveal" id="controls">
-          <section class="group" aria-labelledby="lblRepo">
-            <span class="lbl" id="lblRepo">1. Repository</span>
-            <label id="drop" class="drop" tabindex="0">
-              <input type="file" id="zip" accept=".zip" hidden>
-              <strong>Drop a .zip here</strong>
-              <span>or choose a file. Python only, up to 50 MB.</span>
-            </label>
-            <div id="uploadStatus" class="status" role="status"></div>
-          </section>
-
-          <section class="group" aria-labelledby="lblQ">
-            <span class="lbl" id="lblQ">2. Question</span>
-            <textarea id="question" rows="3" placeholder="What happens when a zip is uploaded?" disabled></textarea>
-
-            <div class="askrow">
-              <div class="seg" id="seg" data-mode="graph" role="radiogroup" aria-label="Retrieval mode">
-                <span class="ind" aria-hidden="true"></span>
-                <button type="button" data-mode="baseline" role="radio" aria-checked="false">Baseline</button>
-                <button type="button" data-mode="graph" role="radio" aria-checked="true" class="on">Graph</button>
-              </div>
-              <button id="askBtn" class="btn primary" disabled>Ask<span class="disc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"></path></svg></span></button>
-            </div>
-            <p class="hint" id="modeHint">Graph adds the callers and callees of the top matches.</p>
-          </section>
-        </div>
-      </div>
-
-      <div class="hero-foot">
-        <span class="corner"><i>Index</i><b>Local embeddings</b></span>
-        <span class="corner"><i>Answers by</i><b>Groq</b></span>
-        <span class="corner"><i>Check</i><b>Verified citations</b></span>
+        <p class="hint" id="modeHint">Graph adds the callers and callees of the top matches.</p>
       </div>
     </section>
 
-    <!-- 2. the answer: the dark field you land in -->
-    <section class="portal sec" id="answerFrame" aria-label="Answer">
-      <div class="sec-head">
-        <h2 class="display">Answer</h2>
+    <section class="page" id="answerFrame" aria-label="Answer">
+      <div class="head">
+        <h2>Answer</h2>
+        <span class="meta" id="winMeta">No question yet</span>
         <span id="verdict" class="verdict" role="status"></span>
       </div>
-      <div class="answer-grid">
-        <div class="meta-col">
-          <span class="corner"><i>Mode</i><b id="winMeta">No question yet</b></span>
+      <div class="card">
+        <div id="answerStatus" class="status" role="status"></div>
+        <div id="answer" class="answer empty">
+          <p>Upload a repo, then ask a question. The answer appears here with line-level citations like</p>
+          <p><code class="inline">[codesage/answer.py:88-90]</code></p>
         </div>
-        <div class="answer-col">
-          <div id="answerStatus" class="status" role="status"></div>
-          <div id="answer" class="answer empty">
-            <p>Upload a repo, then ask a question. The answer appears here with line-level citations like</p>
-            <p><code class="inline">[codesage/answer.py:88-90]</code></p>
-          </div>
-          <div id="sourcesBox" hidden>
-            <span class="lbl">Sources</span>
-            <div id="cites" class="chips"></div>
-          </div>
-          <div id="snippet" class="snippet" hidden></div>
-          <details id="ctxBox" hidden><summary>Retrieved context (<span id="ctxCount">0</span>)</summary><ul id="ctx" class="ctx plain"></ul></details>
+        <div id="sourcesBox" hidden>
+          <span class="lbl">Sources</span>
+          <div id="cites" class="chips"></div>
         </div>
+        <div id="snippet" class="snippet" hidden></div>
+        <details id="ctxBox" hidden><summary>Retrieved context (<span id="ctxCount">0</span>)</summary><ul id="ctx" class="ctx plain"></ul></details>
       </div>
     </section>
 
-    <!-- 3. the call graph -->
-    <section class="sec graph-sec" id="graphFrame" aria-label="Call graph">
-      <div class="sec-head">
-        <h2 class="display">Call graph</h2>
-        <span class="corner"><i>Repository</i><b id="graphMeta">Upload a repo to see it</b></span>
+    <section class="page" id="graphFrame" aria-label="Call graph">
+      <div class="head">
+        <h2>Call graph</h2>
+        <span class="meta" id="graphMeta">Upload a repo to see it</span>
       </div>
-      <div class="graph-field">
+      <div class="card flush">
         <div id="graphBox" class="graphbox" role="img" aria-label="Call and import graph of the uploaded repository"></div>
         <p class="legend"><span><i class="k used"></i>Used for the last answer</span><span><i class="k"></i>Other chunks</span></p>
       </div>
@@ -118,20 +93,8 @@
   </main>
 
   <footer class="foot">
-    <div class="foot-top">
-      <p class="statement display">Ask the<br>next one.</p>
-      <nav class="foot-col" aria-label="Project">
-        <span>Project</span>
-        <a href="https://github.com/Nikhil210206/codesage" target="_blank" rel="noopener">GitHub &nearr;</a>
-        <a href="#top">Back to top &uarr;</a>
-      </nav>
-      <div class="foot-col">
-        <span>Built with</span>
-        <b>FastAPI</b><b>Groq</b><b>Local embeddings</b>
-      </div>
-    </div>
-    <div class="foot-row"><span>Built by Nikhil B</span><span>Python repos in, cited answers out.</span></div>
-    <p class="bigmark" aria-hidden="true">CODESAGE</p>
+    <span>Built by Nikhil B</span>
+    <a href="https://github.com/Nikhil210206/codesage" target="_blank" rel="noopener">GitHub &nearr;</a>
   </footer>
 
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>

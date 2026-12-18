@@ -36,14 +36,13 @@ function intro() {
   if (window.SplitText) {
     try {
       const split = SplitText.create("#headline", { type: "words" });
-      gsap.from(split.words, { opacity: 0, yPercent: 40, duration: 0.9, ease: ease(), stagger: 0.08 });
+      gsap.from(split.words, { opacity: 0, y: 14, duration: 0.9, ease: ease(), stagger: 0.08 });
     } catch (_) { /* fall back to showing the headline as is */ }
   }
   gsap.from(items, { opacity: 0, y: 24, duration: 0.8, ease: ease(), stagger: 0.1, delay: 0.2, clearProps: "opacity,transform" });
   if (window.ScrollTrigger) {
-    gsap.utils.toArray(".sec-head h2, .statement").forEach((el) =>
+    gsap.utils.toArray(".head h2").forEach((el) =>
       gsap.from(el, { opacity: 0, y: 60, duration: 0.9, ease: ease(), clearProps: "opacity,transform", scrollTrigger: { trigger: el, start: "top 88%" } }));
-    gsap.from(".bigmark", { yPercent: 18, opacity: 0, duration: 1.1, ease: ease(), clearProps: "opacity,transform", scrollTrigger: { trigger: ".bigmark", start: "top 100%" } });
   }
 }
 
@@ -100,10 +99,11 @@ let ticking = false;
 function onScroll() {
   ticking = false;
   const probe = header.offsetHeight + 8;
-  header.classList.toggle("on-dark", [...document.querySelectorAll(".portal")].some((el) => { const r = el.getBoundingClientRect(); return r.top <= probe && r.bottom > probe; }));
+  header.classList.toggle("on-dark", [...[]].some((el) => { const r = el.getBoundingClientRect(); return r.top <= probe && r.bottom > probe; }));
   const mid = window.innerHeight * 0.45;
   let idx = 0;
   sections.forEach((sec, i) => { if (sec && sec.getBoundingClientRect().top <= mid) idx = i; });
+  if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) idx = sections.length - 1; // at the very bottom the last section is active
   if (links[idx] !== activeLink) { activeLink = links[idx]; if (!nav.matches(":hover")) litLink(activeLink); }
 }
 window.addEventListener("scroll", () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
@@ -284,9 +284,9 @@ async function loadGraph() {
     const shown = g.nodes.filter((n) => n.kind !== "module");
     const nodes = new vis.DataSet(shown.map((n) => ({
       id: n.id, label: n.name, title: n.id, shape: "dot", size: n.kind === "class" ? 14 : 11,
-      color: { background: "#E2462F", border: "#E2462F" }, font: { color: "rgba(251,217,203,0.62)", size: 13, face: "Host Grotesk, system-ui, sans-serif" } })));
+      color: { background: "#3A3A3D", border: "#3A3A3D" }, font: { color: "#8E8E93", size: 13, face: "Host Grotesk, system-ui, sans-serif" } })));
     const edges = new vis.DataSet(g.edges.filter((e) => nodes.get(e.from) && nodes.get(e.to)).map((e) => ({
-      from: e.from, to: e.to, arrows: { to: { scaleFactor: 0.5 } }, color: { color: "rgba(251,217,203,0.22)" }, width: 1 })));
+      from: e.from, to: e.to, arrows: { to: { scaleFactor: 0.5 } }, color: { color: "rgba(245,245,245,0.14)" }, width: 1 })));
     const box = $("graphBox"); box.innerHTML = ""; box.classList.add("live");
     state.network = new vis.Network(box, { nodes, edges }, {
       physics: { stabilization: { iterations: 150 } }, interaction: { hover: true }, nodes: { borderWidth: 1 } });
@@ -301,7 +301,7 @@ function highlight() {
   if (!state.nodes) return;
   state.nodes.update(state.nodes.getIds().map((id) => {
     const on = state.used.has(id);
-    return { id, size: on ? 19 : 11, color: { background: on ? "#FBD9CB" : "#E2462F", border: on ? "#FBD9CB" : "#E2462F" },
-             font: { color: on ? "#FBD9CB" : "rgba(251,217,203,0.62)", size: 13, face: "Host Grotesk, system-ui, sans-serif" } };
+    return { id, size: on ? 19 : 11, color: { background: on ? "#F5F5F5" : "#3A3A3D", border: on ? "#F5F5F5" : "#3A3A3D" },
+             font: { color: on ? "#F5F5F5" : "#8E8E93", size: 13, face: "Host Grotesk, system-ui, sans-serif" } };
   }));
 }
